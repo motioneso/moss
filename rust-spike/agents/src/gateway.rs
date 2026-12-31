@@ -12,10 +12,14 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use crate::approvals::{route, CallFacts, Risk, Route, ToolFacts};
 use crate::driver::Answer;
+
+/// Room for the opening line that carries the lease, and how long a caller has to send it.
+const HELLO_BYTES: u64 = 512;
+const HELLO_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolDef {
@@ -183,17 +187,22 @@ async fn serve_one<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     mut changes: tokio::sync::watch::Receiver<u64>,
 ) -> std::io::Result<()> {
     let (read, mut write) = tokio::io::split(stream);
-    let mut lines = BufReader::new(read).lines();
+    let mut read = BufReader::new(read);
 
-    // The first line must be the right lease, or the connection closes with nothing said.
-    let Some(first) = lines.next_line().await? else {
-        return Ok(());
-    };
+    // The first line must be the right lease, or the connection closes with nothing said. Any
+    // local program can open a loopback port, so the unproven line is bounded in size and time.
+    let mut first = String::new();
+    let mut unproven = (&mut read).take(HELLO_BYTES);
+    match tokio::time::timeout(HELLO_WAIT, unproven.read_line(&mut first)).await {
+        Ok(Ok(n)) if n > 0 => {}
+        _ => return Ok(()),
+    }
     match serde_json::from_str::<GatewayOp>(&first) {
         Ok(GatewayOp::Hello { lease }) if crate::hello::same_secret(&lease, expected) => {}
         _ => return Ok(()),
     }
     write.write_all(b"{\"ok\":true}\n").await?;
+    let mut lines = read.lines();
 
     let (out_tx, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
     let mut tasks = tokio::task::JoinSet::new();

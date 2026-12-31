@@ -11,6 +11,8 @@ pub mod driver;
 pub mod gateway;
 pub mod hello;
 pub mod ipc;
+pub mod launch;
+pub mod local_sockets;
 mod opencode_folder;
 pub mod policy;
 pub mod redact;

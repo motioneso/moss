@@ -48,8 +48,10 @@ pub fn ApprovalCard(
         }
         .into_any();
     }
-    let complete =
-        !card.target.trim().is_empty() && card.fields.iter().all(|f| !f.label.trim().is_empty());
+    let once = card.once;
+    // An unknown tool has no summary line, only its values.
+    let complete = (once || !card.target.trim().is_empty())
+        && card.fields.iter().all(|f| !f.label.trim().is_empty());
     let id = StoredValue::new(card.id.clone());
     let resolve_with = move |decision, for_turn: bool| {
         if busy.get_untracked() || (decision == Decision::Approve && !complete) {
@@ -82,7 +84,9 @@ pub fn ApprovalCard(
                     <h2 class="action-request-title">{card.title.clone()}</h2>
                     {if complete {
                         view! {
-                            <p class=if permission { "action-request-target action-request-summary" } else { "action-request-target" }>{card.target}</p>
+                            {(!once).then(|| view! {
+                                <p class=if permission { "action-request-target action-request-summary" } else { "action-request-target" }>{card.target}</p>
+                            })}
                             <div class=if permission { "" } else { "action-request-details" }
                                 role="region" aria-label="Complete action details" tabindex="0">
                             <dl class="action-request-fields">
@@ -110,7 +114,7 @@ pub fn ApprovalCard(
                     <div class="action-request-actions">
                         {complete.then(|| view! {
                             <button type="button" class=if card.danger { "jds-btn jds-btn--danger jds-btn--sm" } else { "jds-btn jds-btn--primary jds-btn--sm" }
-                                disabled=move || busy.get() on:click=move |_| resolve(Decision::Approve)>{if card.batch { "Approve entire batch" } else { "Approve" }}</button>
+                                disabled=move || busy.get() on:click=move |_| resolve(Decision::Approve)>{if card.batch { "Approve entire batch" } else if once { "Allow once" } else { "Approve" }}</button>
                         })}
                         {offer_turn.then(|| view! {
                             <button type="button" class="jds-btn jds-btn--secondary jds-btn--sm" disabled=move || busy.get()
@@ -118,7 +122,7 @@ pub fn ApprovalCard(
                                 on:click=move |_| resolve_with(Decision::Approve, true)>"Approve all this turn"</button>
                         })}
                         <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" disabled=move || busy.get()
-                            on:click=move |_| resolve(Decision::Reject)>{if card.batch { "Reject entire batch" } else { "Reject" }}</button>
+                            on:click=move |_| resolve(Decision::Reject)>{if card.batch { "Reject entire batch" } else if once { "Don\u{2019}t allow" } else { "Reject" }}</button>
                     </div>
                     <Show when=move || busy.get()><p class="jds-hint" role="status">"Resolving"</p></Show>
                     {move || error.get().map(|e| view! { <p class="form-error" role="status">{e}</p> })}

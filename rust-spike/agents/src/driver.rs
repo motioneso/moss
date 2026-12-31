@@ -9,13 +9,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::confine::Confinement;
+use crate::launch::LaunchRecord;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentKind {
     Claude,
     Codex,
-    OpenCode,
+    /// Any agent that speaks the Agent Client Protocol. Its launch record says which.
+    Acp,
 }
 
 impl AgentKind {
@@ -23,7 +25,8 @@ impl AgentKind {
         match s {
             "claude" => Some(Self::Claude),
             "codex" => Some(Self::Codex),
-            "opencode" => Some(Self::OpenCode),
+            // Saved account entries name OpenCode, the first ACP agent, directly.
+            "acp" | "opencode" => Some(Self::Acp),
             _ => None,
         }
     }
@@ -32,7 +35,7 @@ impl AgentKind {
         match self {
             Self::Claude => "Claude",
             Self::Codex => "Codex",
-            Self::OpenCode => "OpenCode",
+            Self::Acp => "ACP agent",
         }
     }
 }
@@ -45,10 +48,46 @@ pub struct ToolServer {
     pub env: Vec<(String, String)>,
 }
 
+/// How hard the model should work. Mirrors the router's effort levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EffortLevel {
+    Low,
+    Medium,
+    High,
+    XHigh,
+    Max,
+}
+
+impl EffortLevel {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            "xhigh" => Some(Self::XHigh),
+            "max" => Some(Self::Max),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::XHigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
+}
+
 /// Everything needed to start one agent process for one account.
 #[derive(Clone)]
 pub struct LaunchSpec {
     pub kind: AgentKind,
+    /// How to start an ACP agent. `None` for Claude and Codex.
+    pub record: Option<LaunchRecord>,
     pub program: PathBuf,
     /// The account's working folder. The agent starts here and may read and write inside it.
     pub cwd: PathBuf,
@@ -56,6 +95,10 @@ pub struct LaunchSpec {
     pub env: Vec<(String, String)>,
     /// A model id the agent itself reported. `None` lets the driver pick the cheapest one.
     pub model: Option<String>,
+    /// Effort the router chose for this launch. `None` leaves the agent's own default.
+    pub effort: Option<EffortLevel>,
+    /// Router decision receipt linked to this launch. Holds an id only, never a prompt or key.
+    pub decision_id: Option<uuid::Uuid>,
     pub tools: Option<ToolServer>,
     pub confinement: Option<Confinement>,
 }
@@ -70,6 +113,8 @@ pub struct PermissionAsk {
     pub title: String,
     pub raw_input: Value,
     pub paths: Vec<String>,
+    /// The protocol's tool type, such as `edit` or `delete`.
+    pub kind: Option<String>,
     /// The agent's own protocol reports this call as deleting something.
     pub deletes: bool,
 }
@@ -105,6 +150,8 @@ pub enum AgentEvent {
     Usage {
         input_tokens: Option<u64>,
         output_tokens: Option<u64>,
+        cached_input_tokens: Option<u64>,
+        reasoning_tokens: Option<u64>,
     },
     Permission {
         tool: Option<String>,
@@ -130,6 +177,8 @@ pub struct TurnOutcome {
 pub struct TurnUsage {
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
+    pub cached_input_tokens: Option<u64>,
+    pub reasoning_tokens: Option<u64>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -152,9 +201,12 @@ impl std::fmt::Debug for LaunchSpec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LaunchSpec")
             .field("kind", &self.kind)
+            .field("agent", &self.record.as_ref().map(|r| &r.id))
             .field("program", &self.program)
             .field("cwd", &self.cwd)
             .field("model", &self.model)
+            .field("effort", &self.effort)
+            .field("decision_id", &self.decision_id)
             .finish_non_exhaustive()
     }
 }

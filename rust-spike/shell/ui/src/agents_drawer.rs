@@ -1,4 +1,5 @@
-//! Agent spaces, coordinators and open task rows inside the chat conversations drawer (Stage 1 P5).
+//! Agent spaces, coordinators and open task rows inside the chat conversations drawer
+//! (Stage 1 P5 + Daily work Phase 2 live SSE updates).
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -11,6 +12,7 @@ use crate::frame::{Icon, Navigate};
 use crate::{api, icons};
 
 const OVERVIEW_REFRESH: Duration = Duration::from_secs(5);
+pub const UNREACHABLE_LINE: &str = "Herdr isn't reachable";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActiveAgentChat {
@@ -20,7 +22,7 @@ pub struct ActiveAgentChat {
     pub is_coordinator: bool,
 }
 
-#[derive(Deserialize, Clone, PartialEq)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct AgentLinkView {
     pub linked: bool,
     #[serde(default)]
@@ -31,7 +33,7 @@ pub struct AgentLinkView {
     pub can_link: bool,
 }
 
-#[derive(Deserialize, Clone, PartialEq)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct AgentSpaceItem {
     pub id: String,
     pub name: String,
@@ -43,7 +45,7 @@ pub struct AgentSpaceItem {
     pub coordinator_running: bool,
 }
 
-#[derive(Deserialize, Clone, PartialEq)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct AgentTaskItem {
     #[serde(rename = "ref")]
     pub reference: String,
@@ -60,13 +62,51 @@ pub struct AgentTaskItem {
     pub chat: Option<String>,
 }
 
-#[derive(Deserialize, Clone, PartialEq)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct AgentOverviewView {
     pub reachable: bool,
     #[serde(default)]
     pub spaces: Vec<AgentSpaceItem>,
     #[serde(default)]
     pub tasks: Vec<AgentTaskItem>,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SseHealthEvent {
+    pub state: String,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+/// Applies one SSE frame (`overview` or `health`) to the drawer's current overview state.
+pub fn apply_drawer_sse_event(
+    current: Option<AgentOverviewView>,
+    event_name: &str,
+    data: &str,
+) -> Option<AgentOverviewView> {
+    match event_name {
+        "overview" => serde_json::from_str::<AgentOverviewView>(data)
+            .ok()
+            .or(current),
+        "health" => {
+            let Ok(health) = serde_json::from_str::<SseHealthEvent>(data) else {
+                return current;
+            };
+            if health.state != "up" {
+                current.map(|mut ov| {
+                    ov.reachable = false;
+                    for space in &mut ov.spaces {
+                        space.coordinator_running = false;
+                    }
+                    ov.tasks.clear();
+                    ov
+                })
+            } else {
+                current
+            }
+        }
+        _ => current,
+    }
 }
 
 /// Maps a backend task status word to its steady indicator class (using `--jds-task-*` tokens)
@@ -95,12 +135,289 @@ fn task_subtitle(task: &AgentTaskItem) -> Option<String> {
         .status_line
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.trim().is_empty());
     match (line, task.progress) {
         (Some(l), Some(p)) => Some(format!("{l} · {p}%")),
         (Some(l), None) => Some(l.to_string()),
         (None, Some(p)) => Some(format!("{p}%")),
         (None, None) => None,
+    }
+}
+
+pub(crate) fn encode_uri_part(raw: &str) -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::encode_uri_component(raw).into()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        raw.bytes()
+            .map(|b| match b {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
+                    (b as char).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect()
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod sse_wasm {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use leptos::prelude::set_timeout;
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen::JsCast;
+    use web_sys::EventSource;
+
+    const RECONNECT_INITIAL_MS: u64 = 1_000;
+    const RECONNECT_MAX_MS: u64 = 5_000;
+
+    struct LiveConnection {
+        source: EventSource,
+        _on_open: Closure<dyn Fn(web_sys::Event)>,
+        _on_error: Closure<dyn Fn(web_sys::Event)>,
+        _listeners: Vec<(&'static str, Closure<dyn Fn(web_sys::MessageEvent)>)>,
+    }
+
+    impl Drop for LiveConnection {
+        fn drop(&mut self) {
+            self.source.set_onopen(None);
+            self.source.set_onerror(None);
+            for (name, cb) in &self._listeners {
+                let _ = self
+                    .source
+                    .remove_event_listener_with_callback(name, cb.as_ref().unchecked_ref());
+            }
+            self.source.close();
+        }
+    }
+
+    struct StreamInner {
+        url: String,
+        events: &'static [&'static str],
+        stopped: bool,
+        had_disconnect: bool,
+        down: bool,
+        backoff_ms: u64,
+        attempt_id: u64,
+        conn: Option<LiveConnection>,
+        on_connected: Rc<dyn Fn(bool)>,
+        on_disconnected: Rc<dyn Fn()>,
+        on_event: Rc<dyn Fn(&'static str, String)>,
+        visibility: Option<Closure<dyn Fn(web_sys::Event)>>,
+    }
+
+    fn page_hidden() -> bool {
+        web_sys::window()
+            .and_then(|w| w.document())
+            .is_some_and(|d| d.hidden())
+    }
+
+    /// A hidden tab gives up its connection. The server speaks HTTP/1.1, where a browser allows
+    /// six per host, so a few idle tabs would otherwise stall every other request.
+    fn watch_visibility(inner: &Rc<RefCell<StreamInner>>) {
+        let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+            return;
+        };
+        let watched = inner.clone();
+        let on_change = Closure::<dyn Fn(web_sys::Event)>::new(move |_| {
+            if page_hidden() {
+                let mut st = watched.borrow_mut();
+                st.had_disconnect = true;
+                st.attempt_id = st.attempt_id.wrapping_add(1);
+                st.conn = None;
+            } else {
+                let idle = {
+                    let mut st = watched.borrow_mut();
+                    st.backoff_ms = RECONNECT_INITIAL_MS;
+                    st.conn.is_none()
+                };
+                if idle {
+                    connect_attempt(watched.clone());
+                }
+            }
+        });
+        let _ = document.add_event_listener_with_callback(
+            "visibilitychange",
+            on_change.as_ref().unchecked_ref(),
+        );
+        inner.borrow_mut().visibility = Some(on_change);
+    }
+
+    #[derive(Clone)]
+    pub(crate) struct StreamHandle(Rc<RefCell<StreamInner>>);
+
+    impl StreamHandle {
+        pub(crate) fn stop(&self) {
+            if let Ok(mut st) = self.0.try_borrow_mut() {
+                st.stopped = true;
+                st.attempt_id = st.attempt_id.wrapping_add(1);
+                st.conn = None;
+                let document = web_sys::window().and_then(|w| w.document());
+                if let (Some(document), Some(on_change)) = (document, st.visibility.take()) {
+                    let _ = document.remove_event_listener_with_callback(
+                        "visibilitychange",
+                        on_change.as_ref().unchecked_ref(),
+                    );
+                }
+            }
+        }
+    }
+
+    impl Drop for StreamHandle {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+
+    pub(crate) fn start_stream(
+        url: String,
+        events: &'static [&'static str],
+        on_connected: impl Fn(bool) + 'static,
+        on_disconnected: impl Fn() + 'static,
+        on_event: impl Fn(&'static str, String) + 'static,
+    ) -> StreamHandle {
+        let inner = Rc::new(RefCell::new(StreamInner {
+            url,
+            events,
+            stopped: false,
+            had_disconnect: false,
+            down: false,
+            backoff_ms: RECONNECT_INITIAL_MS,
+            attempt_id: 0,
+            conn: None,
+            on_connected: Rc::new(on_connected),
+            on_disconnected: Rc::new(on_disconnected),
+            on_event: Rc::new(on_event),
+            visibility: None,
+        }));
+        watch_visibility(&inner);
+        connect_attempt(inner.clone());
+        StreamHandle(inner)
+    }
+
+    fn schedule_retry(inner: Rc<RefCell<StreamInner>>) {
+        let (delay_ms, expected_attempt, on_disc) = {
+            let mut st = inner.borrow_mut();
+            if st.stopped {
+                return;
+            }
+            st.conn = None;
+            st.had_disconnect = true;
+            let first_failure = !std::mem::replace(&mut st.down, true);
+            let delay = st.backoff_ms;
+            st.backoff_ms = (st.backoff_ms * 2).min(RECONNECT_MAX_MS);
+            st.attempt_id = st.attempt_id.wrapping_add(1);
+            (
+                delay,
+                st.attempt_id,
+                first_failure.then(|| st.on_disconnected.clone()),
+            )
+        };
+        if let Some(on_disc) = on_disc {
+            on_disc();
+        }
+        set_timeout(
+            move || {
+                let should_connect = {
+                    let st = inner.borrow();
+                    !st.stopped && st.attempt_id == expected_attempt
+                };
+                if should_connect {
+                    connect_attempt(inner);
+                }
+            },
+            Duration::from_millis(delay_ms),
+        );
+    }
+
+    fn connect_attempt(inner: Rc<RefCell<StreamInner>>) {
+        let (url, events, attempt) = {
+            let mut st = inner.borrow_mut();
+            if st.stopped {
+                return;
+            }
+            st.conn = None;
+            st.attempt_id = st.attempt_id.wrapping_add(1);
+            if page_hidden() {
+                st.had_disconnect = true;
+                return;
+            }
+            (st.url.clone(), st.events, st.attempt_id)
+        };
+
+        let Ok(source) = EventSource::new(&url) else {
+            schedule_retry(inner);
+            return;
+        };
+
+        let open_inner = inner.clone();
+        let on_open = Closure::<dyn Fn(web_sys::Event)>::new(move |_| {
+            let cb_and_flag = {
+                let mut st = open_inner.borrow_mut();
+                if st.stopped || st.attempt_id != attempt {
+                    None
+                } else {
+                    let was_disc = st.had_disconnect;
+                    st.down = false;
+                    st.backoff_ms = RECONNECT_INITIAL_MS;
+                    Some((st.on_connected.clone(), was_disc))
+                }
+            };
+            if let Some((cb, was_disc)) = cb_and_flag {
+                cb(was_disc);
+            }
+        });
+        source.set_onopen(Some(on_open.as_ref().unchecked_ref()));
+
+        let err_inner = inner.clone();
+        let on_error = Closure::<dyn Fn(web_sys::Event)>::new(move |_| {
+            let active = {
+                let st = err_inner.borrow();
+                !st.stopped && st.attempt_id == attempt
+            };
+            if active {
+                schedule_retry(err_inner.clone());
+            }
+        });
+        source.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+
+        let mut listeners = Vec::with_capacity(events.len());
+        for &event_name in events {
+            let ev_inner = inner.clone();
+            let cb =
+                Closure::<dyn Fn(web_sys::MessageEvent)>::new(move |ev: web_sys::MessageEvent| {
+                    let handler = {
+                        let st = ev_inner.borrow();
+                        if st.stopped || st.attempt_id != attempt {
+                            None
+                        } else {
+                            Some(st.on_event.clone())
+                        }
+                    };
+                    if let (Some(h), Some(text)) = (handler, ev.data().as_string()) {
+                        h(event_name, text);
+                    }
+                });
+            let _ =
+                source.add_event_listener_with_callback(event_name, cb.as_ref().unchecked_ref());
+            listeners.push((event_name, cb));
+        }
+
+        let mut st = inner.borrow_mut();
+        if st.stopped || st.attempt_id != attempt {
+            return;
+        }
+        st.conn = Some(LiveConnection {
+            source,
+            _on_open: on_open,
+            _on_error: on_error,
+            _listeners: listeners,
+        });
     }
 }
 
@@ -113,26 +430,158 @@ pub fn AgentsDrawerSection(
     let link = RwSignal::new(None::<AgentLinkView>);
     let overview = RwSignal::new(None::<AgentOverviewView>);
     let expanded_spaces = RwSignal::new(HashSet::<String>::new());
+    let stream_live = RwSignal::new(false);
     let poll_gen = StoredValue::new(0u64);
+    let poll_pending = StoredValue::new(None::<u64>);
+    #[cfg(target_arch = "wasm32")]
+    let stream_slot = StoredValue::new_local(None::<sse_wasm::StreamHandle>);
     let nav = use_context::<Navigate>();
+
+    let stop_active_stream = move || {
+        stream_live.set(false);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = stream_slot.try_update_value(|slot| {
+                if let Some(h) = slot.take() {
+                    h.stop();
+                }
+            });
+        }
+    };
 
     on_cleanup(move || {
         let _ = poll_gen.try_update_value(|g| *g = g.wrapping_add(1));
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = stream_slot.try_update_value(|slot| {
+                if let Some(h) = slot.take() {
+                    h.stop();
+                }
+            });
+        }
     });
 
-    let fetch_once = move || {
+    let refresh_link_and_overview = move |gen_id: u64| {
         spawn_local(async move {
+            if poll_gen.try_get_value() != Some(gen_id) || !open.get_untracked() {
+                return;
+            }
             let Ok(link_view) = api::get_json::<AgentLinkView>("/api/agents/link").await else {
                 return;
             };
+            if poll_gen.try_get_value() != Some(gen_id) || !open.get_untracked() {
+                return;
+            }
             let is_owner = link_view.linked && link_view.is_linked_account;
             link.set(Some(link_view));
             if is_owner {
                 if let Ok(ov) = api::get_json::<AgentOverviewView>("/api/agents/overview").await {
-                    overview.set(Some(ov));
+                    if poll_gen.try_get_value() == Some(gen_id) && open.get_untracked() {
+                        overview.set(Some(ov));
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let already_started = stream_slot
+                        .try_with_value(|slot| slot.is_some())
+                        .unwrap_or(true);
+                    if !already_started
+                        && poll_gen.try_get_value() == Some(gen_id)
+                        && open.get_untracked()
+                    {
+                        let handle = sse_wasm::start_stream(
+                            "/api/agents/events".to_string(),
+                            &["overview", "health"],
+                            move |was_disconnected| {
+                                if poll_gen.try_get_value() != Some(gen_id) || !open.get_untracked()
+                                {
+                                    return;
+                                }
+                                stream_live.set(true);
+                                if was_disconnected {
+                                    spawn_local(async move {
+                                        if let Ok(ov) = api::get_json::<AgentOverviewView>(
+                                            "/api/agents/overview",
+                                        )
+                                        .await
+                                        {
+                                            if poll_gen.try_get_value() == Some(gen_id)
+                                                && open.get_untracked()
+                                            {
+                                                overview.set(Some(ov));
+                                            }
+                                        }
+                                    });
+                                }
+                            },
+                            move || {
+                                if poll_gen.try_get_value() != Some(gen_id) || !open.get_untracked()
+                                {
+                                    return;
+                                }
+                                stream_live.set(false);
+                                spawn_local(async move {
+                                    if let Ok(lv) =
+                                        api::get_json::<AgentLinkView>("/api/agents/link").await
+                                    {
+                                        if poll_gen.try_get_value() != Some(gen_id)
+                                            || !open.get_untracked()
+                                        {
+                                            return;
+                                        }
+                                        let still_owner = lv.linked && lv.is_linked_account;
+                                        link.set(Some(lv));
+                                        if still_owner {
+                                            if let Ok(ov) = api::get_json::<AgentOverviewView>(
+                                                "/api/agents/overview",
+                                            )
+                                            .await
+                                            {
+                                                if poll_gen.try_get_value() == Some(gen_id) {
+                                                    overview.set(Some(ov));
+                                                }
+                                            }
+                                        } else {
+                                            overview.set(None);
+                                            let _ = stream_slot.try_update_value(|slot| {
+                                                if let Some(h) = slot.take() {
+                                                    h.stop();
+                                                }
+                                            });
+                                        }
+                                    }
+                                });
+                                schedule_overview_poll(
+                                    link,
+                                    overview,
+                                    open,
+                                    stream_live,
+                                    poll_gen,
+                                    poll_pending,
+                                    gen_id,
+                                );
+                            },
+                            move |event_name, payload| {
+                                if poll_gen.try_get_value() != Some(gen_id) || !open.get_untracked()
+                                {
+                                    return;
+                                }
+                                let next = apply_drawer_sse_event(
+                                    overview.get_untracked(),
+                                    event_name,
+                                    &payload,
+                                );
+                                if overview.with_untracked(|cur| *cur != next) {
+                                    overview.set(next);
+                                }
+                            },
+                        );
+                        stream_slot.set_value(Some(handle));
+                    }
                 }
             } else {
                 overview.set(None);
+                stop_active_stream();
             }
         });
     };
@@ -140,11 +589,20 @@ pub fn AgentsDrawerSection(
     Effect::new(move |_| {
         let next = poll_gen.get_value().wrapping_add(1);
         poll_gen.set_value(next);
+        stop_active_stream();
         if !open.get() {
             return;
         }
-        fetch_once();
-        schedule_overview_poll(link, overview, open, poll_gen, next);
+        refresh_link_and_overview(next);
+        schedule_overview_poll(
+            link,
+            overview,
+            open,
+            stream_live,
+            poll_gen,
+            poll_pending,
+            next,
+        );
     });
 
     let toggle_space = move |space_id: String| {
@@ -278,13 +736,13 @@ pub fn AgentsDrawerSection(
                                 })}
                                 {if !reachable {
                                     view! {
-                                        <p class="chatd-agents-unreachable" role="status">"herdr is not reachable"</p>
+                                        <p class="chatd-agents-unreachable" role="status">{UNREACHABLE_LINE}</p>
                                     }.into_any()
                                 } else {
                                     let sname_for_tasks = space_name.clone();
                                     let board_href = format!(
                                         "/agents/space/{}",
-                                        js_sys::encode_uri_component(&space_id)
+                                        encode_uri_part(&space_id)
                                     );
                                     let board_target = board_href.clone();
                                     view! {
@@ -394,16 +852,32 @@ fn schedule_overview_poll(
     link: RwSignal<Option<AgentLinkView>>,
     overview: RwSignal<Option<AgentOverviewView>>,
     open: RwSignal<bool>,
+    stream_live: RwSignal<bool>,
     poll_gen: StoredValue<u64>,
+    poll_pending: StoredValue<Option<u64>>,
     generation: u64,
 ) {
+    // One poll chain per open drawer, however often the stream drops.
+    if poll_pending.try_get_value() == Some(Some(generation)) {
+        return;
+    }
+    let _ = poll_pending.try_update_value(|p| *p = Some(generation));
     set_timeout(
         move || {
-            if poll_gen.try_get_value() != Some(generation) || !open.get_untracked() {
+            if poll_pending.try_get_value() == Some(Some(generation)) {
+                let _ = poll_pending.try_update_value(|p| *p = None);
+            }
+            if poll_gen.try_get_value() != Some(generation)
+                || !open.get_untracked()
+                || stream_live.get_untracked()
+            {
                 return;
             }
             spawn_local(async move {
-                if poll_gen.try_get_value() != Some(generation) || !open.get_untracked() {
+                if poll_gen.try_get_value() != Some(generation)
+                    || !open.get_untracked()
+                    || stream_live.get_untracked()
+                {
                     return;
                 }
                 if let Ok(link_view) = api::get_json::<AgentLinkView>("/api/agents/link").await {
@@ -419,8 +893,19 @@ fn schedule_overview_poll(
                         overview.set(None);
                     }
                 }
-                if poll_gen.try_get_value() == Some(generation) && open.get_untracked() {
-                    schedule_overview_poll(link, overview, open, poll_gen, generation);
+                if poll_gen.try_get_value() == Some(generation)
+                    && open.get_untracked()
+                    && !stream_live.get_untracked()
+                {
+                    schedule_overview_poll(
+                        link,
+                        overview,
+                        open,
+                        stream_live,
+                        poll_gen,
+                        poll_pending,
+                        generation,
+                    );
                 }
             });
         },
@@ -431,6 +916,7 @@ fn schedule_overview_poll(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn maps_every_open_status_to_expected_dot_token_class() {
@@ -466,5 +952,74 @@ mod tests {
             task_status_meta("done"),
             ("jds-indicator--task-waiting", "Done")
         );
+    }
+
+    #[test]
+    fn sse_overview_and_health_events_update_drawer_and_mark_offline() {
+        let live_json = json!({
+            "reachable": true,
+            "spaces": [{
+                "id": "alpha",
+                "name": "Alpha Space",
+                "machine": "m:local",
+                "coordinator": "p:alpha",
+                "coordinator_running": true
+            }],
+            "tasks": [{
+                "ref": "AL-1",
+                "title": "Build SSE",
+                "space": "alpha",
+                "status": "working",
+                "progress": 50
+            }]
+        })
+        .to_string();
+
+        let state = apply_drawer_sse_event(None, "overview", &live_json).expect("parsed overview");
+        assert!(state.reachable);
+        assert!(state.spaces[0].coordinator_running);
+        assert_eq!(state.tasks.len(), 1);
+
+        // Health down marks reachable=false, clears live tasks, and preserves space rows.
+        let down = apply_drawer_sse_event(
+            Some(state),
+            "health",
+            &json!({ "state": "down", "since": 100 }).to_string(),
+        )
+        .expect("offline overview");
+        assert!(!down.reachable);
+        assert!(!down.spaces[0].coordinator_running);
+        assert!(down.tasks.is_empty());
+        assert_eq!(UNREACHABLE_LINE, "Herdr isn't reachable");
+    }
+
+    #[test]
+    fn burst_of_1000_overview_events_ends_equal_to_fresh_load() {
+        let mut streamed = None;
+        let mut last_payload = String::new();
+        for i in 1..=1_000 {
+            last_payload = json!({
+                "reachable": true,
+                "spaces": [{
+                    "id": "alpha",
+                    "name": "Alpha Space",
+                    "machine": "m:local",
+                    "coordinator": "p:alpha",
+                    "coordinator_running": true
+                }],
+                "tasks": [{
+                    "ref": "AL-1",
+                    "title": format!("Burst step {i}"),
+                    "space": "alpha",
+                    "status": if i == 1_000 { "ready" } else { "working" },
+                    "status_line": format!("Step {i}"),
+                    "progress": (i % 100) as u8
+                }]
+            })
+            .to_string();
+            streamed = apply_drawer_sse_event(streamed, "overview", &last_payload);
+        }
+        let fresh: AgentOverviewView = serde_json::from_str(&last_payload).unwrap();
+        assert_eq!(streamed, Some(fresh));
     }
 }

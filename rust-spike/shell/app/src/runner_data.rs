@@ -315,6 +315,10 @@ struct TurnReport {
     model: Option<String>,
     tools: Vec<String>,
     started: Option<Instant>,
+    /// Cached input and reasoning tokens, which only spend accounting reads.
+    cached_tokens: Option<u64>,
+    reasoning_tokens: Option<u64>,
+    decision: Option<(uuid::Uuid, String)>,
 }
 
 /// Where a saved turn's activity row goes, and the runtime that writes it.
@@ -325,6 +329,7 @@ struct ActivitySink {
 
 struct Inner {
     activity: Option<ActivitySink>,
+    spend: Option<(safety_core::db::Database, tokio::runtime::Handle)>,
     attachments: Option<(
         Arc<moss_chat_attachments::Store>,
         safety_core::access::AccessContext,
@@ -372,6 +377,17 @@ impl RunnerShellData {
             Arc::get_mut(&mut self.inner),
         ) {
             inner.activity = Some(ActivitySink { writer, runtime });
+        }
+        self
+    }
+
+    /// Charges each finished turn's tokens against the route that answered it.
+    pub fn with_spend(mut self, database: safety_core::db::Database) -> Self {
+        if let (Ok(runtime), Some(inner)) = (
+            tokio::runtime::Handle::try_current(),
+            Arc::get_mut(&mut self.inner),
+        ) {
+            inner.spend = Some((database, runtime));
         }
         self
     }
@@ -434,6 +450,7 @@ impl RunnerShellData {
             sample: StubShellData::default(),
             inner: Arc::new(Inner {
                 activity: None,
+                spend: None,
                 attachments: None,
                 app_actions: None,
                 provenance: crate::chat_provenance::MemoryProvenance::clean(),
@@ -705,6 +722,7 @@ impl Inner {
         turn_id: &str,
         report: &mut TurnReport,
     ) -> Result<String, String> {
+        report.decision = crate::runner_config::turn_decision(&self.root, &self.account);
         let secret = std::fs::read_to_string(self.root.join("runner.secret"))
             .map_err(|e| format!("cannot read the runner secret: {e}"))?;
         let address =
@@ -842,10 +860,13 @@ impl Inner {
                 )
             };
             // Time spent waiting on the person or a running tool is not the runner going quiet.
-            if waiting || tools_active {
+            // A relayed model call is also not silence; the relay has its own time limit.
+            let quiet_expected =
+                waiting || tools_active || crate::runner_relay::call_in_flight(&self.account);
+            if quiet_expected {
                 last_heard = Instant::now();
             }
-            if !waiting && !tools_active && last_heard.elapsed() >= self.limits.idle {
+            if !quiet_expected && last_heard.elapsed() >= self.limits.idle {
                 break Err("the runner stopped answering".to_string());
             }
             let m = match events.recv_timeout(self.limits.tick) {
@@ -1098,6 +1119,8 @@ impl Inner {
                     if u.is_object() {
                         report.usage =
                             Some((u["inputTokens"].as_u64(), u["outputTokens"].as_u64()));
+                        report.cached_tokens = u["cachedInputTokens"].as_u64();
+                        report.reasoning_tokens = u["reasoningTokens"].as_u64();
                     }
                     report.model = m["model"].as_str().map(str::to_owned);
                     report.tools = m["tools_used"]
@@ -1156,8 +1179,27 @@ impl Inner {
             return Ok(());
         }
         let tainted = self.provenance.is_tainted(turn_thread);
+        let once = m["card"]["source"] == "agent" && m["card"]["unknown"].is_object();
         let (kind, title, target, fields, content, danger, batch, action) =
             match m["card"]["source"].as_str() {
+                Some("agent") if once => {
+                    let (title, fields) = chat_approvals::unknown_tool_card(
+                        tool,
+                        m["card"]["title"].as_str().unwrap_or(""),
+                        parameters,
+                        &m["card"]["unknown"],
+                    );
+                    (
+                        ApprovalKind::Permission,
+                        title,
+                        String::new(),
+                        fields,
+                        None,
+                        false,
+                        false,
+                        None,
+                    )
+                }
                 Some("agent") => (
                     ApprovalKind::Permission,
                     chat_approvals::PERMISSION_TITLE.into(),
@@ -1219,6 +1261,7 @@ impl Inner {
                 expires: Instant::now() + self.limits.approval_ttl,
                 state: ApprovalState::Pending,
                 tainted,
+                once,
             };
             let covered = st.book.add_or_cover(record);
             if covered {
@@ -1245,6 +1288,28 @@ impl Inner {
         Ok(())
     }
 
+    fn record_spend(&self, turn_id: &str, report: &TurnReport) {
+        let (Some((database, runtime)), Some((input, output)), Some((decision, kind)), Ok(actor)) = (
+            &self.spend,
+            report.usage,
+            &report.decision,
+            uuid::Uuid::parse_str(&self.account),
+        ) else {
+            return;
+        };
+        let count = |n: Option<u64>| n.map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+        let usage = moss_platform_routing::Usage {
+            input_tokens: count(input),
+            output_tokens: count(output),
+            cached_input_tokens: count(report.cached_tokens),
+            reasoning_tokens: count(report.reasoning_tokens),
+        };
+        let store = crate::module_ai::AiStore::new(database.clone(), None);
+        let actor =
+            moss_platform_contracts::Actor::from_authenticated_session(actor, uuid::Uuid::new_v4());
+        runtime.block_on(store.record_turn_spend(actor, turn_id, *decision, kind, usage));
+    }
+
     /// One answer row for a saved turn: model, counts, tool count and an owner-only detail of
     /// the person's question and the tool names used. The reply text never goes in.
     fn record_activity(&self, turn_id: &str, quote: &str, report: &TurnReport) {
@@ -1260,6 +1325,7 @@ impl Inner {
                 .usage
                 .and_then(|u| u.1)
                 .and_then(|n| u32::try_from(n).ok()),
+            ..Default::default()
         };
         let (input_tokens, output_tokens) = moss_module_host::ai::usage_columns(Some(counts));
         let duration = report.started.map(|t| t.elapsed());
@@ -1398,6 +1464,8 @@ impl Inner {
             }
         };
         let result = result.map(|reply| crate::chat_steps::clean_streamed_text(&reply));
+        // Tokens are spent even if saving the reply fails.
+        self.record_spend(turn_id, &report);
         // Save first, with no lock held. The turn closes even when saving fails, so the
         // account never stays busy.
         if let Some(thread) = thread {

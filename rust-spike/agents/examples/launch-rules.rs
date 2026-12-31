@@ -36,7 +36,10 @@ fn main() {
         plain_facts(),
     );
     let setup = AccountSetup {
+        effort: None,
+        decision_id: None,
         kind: AgentKind::Claude,
+        record: None,
         program: program.into(),
         sign_in_home: home.into(),
         person_home: false,

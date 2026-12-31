@@ -93,11 +93,14 @@ async fn second_turn_ends(arrange: impl FnOnce(&Path, &Path, &Path)) {
         plain_facts(),
     );
     let setup = AccountSetup {
-        kind: AgentKind::OpenCode,
+        kind: AgentKind::Acp,
+        record: moss_agents::launch::built_in("opencode"),
         program,
         sign_in_home: home,
         person_home: false,
         model: None,
+        effort: None,
+        decision_id: None,
     };
     let events: EventSink = Arc::new(|_| {});
     for turn in 1..=2 {

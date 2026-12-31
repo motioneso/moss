@@ -214,10 +214,14 @@ async fn assert_streams_steps_and_text(kind: AgentKind, script: &str, expected_t
     );
     let setup = AccountSetup {
         kind,
+        record: (kind == AgentKind::Acp)
+            .then(|| moss_agents::launch::built_in("opencode").unwrap()),
         program,
         sign_in_home: home,
         person_home: true,
         model: None,
+        effort: None,
+        decision_id: None,
     };
 
     let recorded: Arc<Mutex<Vec<AgentEvent>>> = Arc::default();
@@ -286,6 +290,5 @@ async fn codex_streams_text_and_tool_events() {
 
 #[tokio::test]
 async fn opencode_streams_text_and_tool_events() {
-    assert_streams_steps_and_text(AgentKind::OpenCode, FAKE_OPENCODE_STREAM, "moss_tasks_list")
-        .await;
+    assert_streams_steps_and_text(AgentKind::Acp, FAKE_OPENCODE_STREAM, "moss_tasks_list").await;
 }
