@@ -211,10 +211,10 @@ impl AcpSession {
                         Ok(r) if r["stopReason"] == "refusal" => {
                             Err(AgentError::Rpc("the model refused".into()))
                         }
-                        Ok(_) => Ok(TurnOutcome {
+                        Ok(r) => Ok(TurnOutcome {
                             text: text_out,
                             tools_used,
-                            usage: None,
+                            usage: prompt_usage(&r),
                             model: None,
                         }),
                         Err(e) => Err(AgentError::Rpc(e.to_string())),
@@ -382,9 +382,33 @@ fn pick_option(options: &[Value], allow: bool) -> Option<String> {
     })
 }
 
+/// Token counts from a `session/prompt` response. OpenCode counts cached input and thought
+/// tokens apart from `inputTokens` and `outputTokens`.
+fn prompt_usage(response: &Value) -> Option<TurnUsage> {
+    let count = |name: &str| response["usage"][name].as_u64();
+    response["usage"].is_object().then(|| TurnUsage {
+        input_tokens: count("inputTokens"),
+        output_tokens: count("outputTokens"),
+        cached_input_tokens: count("cachedReadTokens"),
+        reasoning_tokens: count("thoughtTokens"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompt_usage_reads_every_token_count_and_stays_empty_without_one() {
+        let usage = prompt_usage(&json!({"stopReason": "end_turn", "usage": {
+            "inputTokens": 10, "outputTokens": 4, "cachedReadTokens": 6, "thoughtTokens": 2
+        }}))
+        .unwrap();
+        assert_eq!(usage.input_tokens, Some(10));
+        assert_eq!(usage.cached_input_tokens, Some(6));
+        assert_eq!(usage.reasoning_tokens, Some(2));
+        assert_eq!(prompt_usage(&json!({"stopReason": "end_turn"})), None);
+    }
 
     #[test]
     fn allowing_never_picks_a_standing_grant() {

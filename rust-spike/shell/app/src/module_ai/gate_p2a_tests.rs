@@ -1,11 +1,11 @@
 //! Phase 2a PostgreSQL gate tests: spawned-agent privacy refusal, loopback relay enforcement,
 //! LaunchSpec effort/decision propagation without credential leakage, standalone allowance
-//! routing influence, and the optional PickerV2Bridge.
+//! routing influence from server calls and agent turns.
 use super::{gate_tests::spawn_recording_provider, select_agent_spawn_choice, AiStore};
 use moss_platform_contracts::Actor;
 use moss_platform_routing::{
-    router::{DecideError, EffortLevel, RoutingError, TaskType},
-    Capability, Tier, Turn, TurnRole,
+    router::{DecideError, EffortLevel, RoutingError, RoutingTelemetryStore, TaskType, WindowKind},
+    Capability, Tier, Turn, TurnRole, Usage,
 };
 use safety_core::{
     access::AccessContext,
@@ -308,7 +308,7 @@ async fn phase2a_postgres_spawn_privacy_relay_and_launch_effort() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore]
-async fn phase2a_postgres_standalone_allowances_influence_routing_and_bridge_sync() {
+async fn phase2a_postgres_standalone_allowances_influence_routing() {
     assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
     let env_req = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} not set"));
     let (root, conn) =
@@ -339,7 +339,6 @@ async fn phase2a_postgres_standalone_allowances_influence_routing_and_bridge_syn
     let store = AiStore::new(app_db.clone(), Some(cipher.clone()))
         .with_worker_url(Some(worker_url.clone()));
     let actor = Actor::from_authenticated_session(admin, Uuid::new_v4());
-    let access = AccessContext::new(admin, "p2a-allow-admin");
 
     let (a_addr, a_bytes, _) = spawn_recording_provider(
         IpAddr::V4(Ipv4Addr::LOCALHOST),
@@ -427,7 +426,7 @@ async fn phase2a_postgres_standalone_allowances_influence_routing_and_bridge_syn
     assert_eq!(first.unwrap().text, "A reply");
     assert!(a_bytes.load(AtomicOrdering::SeqCst) > 0);
 
-    // Response headers and spend totals populated `ai_route_allowances` with zero bridge.
+    // Response headers and spend totals populate `ai_route_allowances`.
     let rows: Vec<(String, String, f64, Option<i64>)> = root
         .query(
             "SELECT source, window_kind, used_pct::float8, \
@@ -476,158 +475,72 @@ async fn phase2a_postgres_standalone_allowances_influence_routing_and_bridge_syn
     );
     assert!(b_bytes.load(AtomicOrdering::SeqCst) > 0);
 
-    // Optional PickerV2Bridge: respects price_locked, writes allowances, dedupes spend/outcomes.
-    let dir = std::env::temp_dir().join(format!("moss-p2a-bridge-{}", Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let now = super::telemetry::unix_now();
-    std::fs::write(
-        dir.join("catalog_overlay.json"),
-        serde_json::to_vec(&json!({
-            "routes": [
-                {"route_id": route_a, "pricing": {"freshInUsd": 0.01, "outUsd": 0.01}},
-                {"route_id": route_b, "pricing": {"freshInUsd": 2.0, "outUsd": 3.0}}
-            ]
-        }))
-        .unwrap(),
+    // A finished agent turn moves the same totals, once, and the caps act on them.
+    root.execute(
+        "UPDATE app.ai_provider_configs SET trial_cap_usd = 10 WHERE id = $1",
+        &[&route_b],
     )
+    .await
     .unwrap();
-    std::fs::write(
-        dir.join("allowances.json"),
-        serde_json::to_vec(&json!({
-            "items": [{
-                "route_id": route_b,
-                "window_kind": "daily",
-                "used_pct": 15.0,
-                "elapsed_pct": 30.0,
-                "reset_at": now + 86_400,
-                "observed_at": now,
-                "stale_after_secs": 900
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let ledger_before: f64 = root
+    let decision: Uuid = root
         .query_one(
-            "SELECT COALESCE(SUM(total_usd),0)::float8 FROM app.ai_route_spend_totals \
-             WHERE route_id = $1 AND window_kind = 'total'",
-            &[&route_b],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    std::fs::write(
-        dir.join("spend.json"),
-        serde_json::to_vec(&json!({
-            "items": [{
-                "external_call_id": "p2a-bridge-call-1",
-                "route_id": route_b,
-                "logical_model_id": "p2a-b",
-                "tokens_in_fresh": 11,
-                "tokens_out": 7,
-                "estimated_usd": 0.25,
-                "occurred_at": now - 10
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("outcomes.json"),
-        serde_json::to_vec(&json!({
-            "items": [{
-                "decision_id": Uuid::new_v4(),
-                "route_id": route_b,
-                "logical_model_id": "p2a-b",
-                "task_type": "summarization",
-                "effort": "medium",
-                "outcome": "ok"
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-
-    let bridge_store = AiStore::new(app_db.clone(), None).with_worker_url(Some(worker_url.clone()));
-    let first_sync = bridge_store
-        .sync_picker_v2_bridge(&access, &dir)
-        .await
-        .expect("first bridge sync");
-    assert_eq!(first_sync.prices_updated, 1);
-    assert_eq!(first_sync.prices_locked_skipped, 1);
-    assert_eq!(first_sync.allowances_written, 1);
-    assert_eq!(first_sync.spend_inserted, 1);
-    assert_eq!(first_sync.spend_duplicates, 0);
-    assert_eq!(first_sync.outcomes_inserted, 1);
-
-    let locked_price: Value = root
-        .query_one(
-            "SELECT pricing FROM app.ai_provider_configs WHERE id = $1",
-            &[&route_a],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    assert_eq!(locked_price["freshInUsd"], 9.0, "locked price untouched");
-    let unlocked_price: Value = root
-        .query_one(
-            "SELECT pricing FROM app.ai_provider_configs WHERE id = $1",
-            &[&route_b],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    assert_eq!(unlocked_price["freshInUsd"], 2.0);
-    let bridged_allowance: String = root
-        .query_one(
-            "SELECT source FROM app.ai_route_allowances \
-             WHERE route_id = $1 AND window_kind = 'daily'",
-            &[&route_b],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    assert_eq!(bridged_allowance, "picker_v2_bridge");
-
-    let second_sync = bridge_store
-        .sync_picker_v2_bridge(&access, &dir)
-        .await
-        .expect("second bridge sync is idempotent");
-    assert_eq!(second_sync.spend_inserted, 0);
-    assert_eq!(second_sync.spend_duplicates, 1);
-    assert_eq!(second_sync.outcomes_inserted, 0);
-    assert_eq!(second_sync.prices_updated, 1, "same price is still valid");
-    let ledger_after: f64 = root
-        .query_one(
-            "SELECT COALESCE(SUM(total_usd),0)::float8 FROM app.ai_route_spend_totals \
-             WHERE route_id = $1 AND window_kind = 'total'",
-            &[&route_b],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    assert!((ledger_after - ledger_before - 0.25).abs() < 0.0001);
-    let bridged_rows: i64 = root
-        .query_one(
-            "SELECT count(*) FROM app.ai_spend_ledger \
-             WHERE owner_user_id = $1 AND source = 'picker_v2_bridge' \
-               AND external_call_id = 'p2a-bridge-call-1'",
-            &[&admin],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    assert_eq!(bridged_rows, 1);
-    let outcome_rows: i64 = root
-        .query_one(
-            "SELECT count(*) FROM app.ai_task_outcomes \
-             WHERE owner_user_id = $1 AND route_id = $2 AND outcome = 'ok'",
+            "SELECT decision_id FROM app.ai_decision_receipts \
+             WHERE owner_user_id = $1 AND chosen_route_id = $2 \
+             ORDER BY created_at DESC LIMIT 1",
             &[&admin, &route_b],
         )
         .await
         .unwrap()
         .get(0);
-    assert_eq!(outcome_rows, 1);
+    let usage = Usage {
+        input_tokens: Some(300_000),
+        output_tokens: Some(0),
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        store
+            .record_turn_spend(actor, "p2a-turn-1", decision, "acp", usage)
+            .await;
+    }
+    let turn = root
+        .query_one(
+            "SELECT count(*), COALESCE(SUM(estimated_usd), 0)::float8 FROM app.ai_spend_ledger \
+             WHERE owner_user_id = $1 AND source = 'agent_runner' \
+               AND external_call_id = 'p2a-turn-1'",
+            &[&admin],
+        )
+        .await
+        .unwrap();
+    assert_eq!(turn.get::<_, i64>(0), 1, "one turn is charged once");
+    assert!((turn.get::<_, f64>(1) - 1.5).abs() < 0.0001);
 
-    let _ = std::fs::remove_dir_all(&dir);
+    let snapshot = store.snapshot(actor).await.unwrap();
+    let budget = snapshot
+        .readings
+        .iter()
+        .find(|(route, _)| route.id == route_b)
+        .and_then(|(_, reading)| {
+            reading
+                .windows
+                .iter()
+                .find(|w| w.kind == WindowKind::Credits)
+        })
+        .expect("prepaid budget reading");
+    assert!((budget.used_pct.unwrap() - 15.0).abs() < 0.1);
+
+    let before_b = b_bytes.load(AtomicOrdering::SeqCst);
+    let (_, third) = store
+        .generate_background(
+            actor,
+            Capability::Summarization,
+            Tier::Interactive,
+            &turns,
+            32,
+        )
+        .await;
+    assert!(
+        third.is_err(),
+        "both routes are out, so the call is refused"
+    );
+    assert_eq!(b_bytes.load(AtomicOrdering::SeqCst), before_b);
 }

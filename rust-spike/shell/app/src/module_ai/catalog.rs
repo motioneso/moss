@@ -190,7 +190,7 @@ fn json_num(v: &Value, keys: &[&str]) -> Option<f64> {
         .filter(|n| n.is_finite() && *n >= 0.0)
 }
 
-fn parse_pricing(raw: Option<&Value>, locked_col: bool) -> Option<Pricing> {
+pub(super) fn parse_pricing(raw: Option<&Value>, locked_col: bool) -> Option<Pricing> {
     let v = raw?;
     if v.as_object()?.is_empty() {
         return None;

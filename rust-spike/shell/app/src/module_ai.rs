@@ -12,9 +12,7 @@ mod gate_p2a_tests;
 #[cfg(test)]
 mod gate_tests;
 mod jobs;
-mod picker_bridge;
 mod telemetry;
-pub(crate) use picker_bridge::PickerSyncSummary;
 #[cfg(test)]
 mod tests;
 
@@ -86,18 +84,6 @@ impl AiStore {
     pub fn with_resolver(mut self, resolver: HostResolver) -> Self {
         self.resolver = resolver;
         self
-    }
-    /// Optional picker v2 import for hosts that point at a data folder. Uses the worker pool
-    /// for shared-route telemetry when configured, so non-owner writers still apply.
-    pub(crate) async fn sync_picker_v2_bridge(
-        &self,
-        access: &AccessContext,
-        dir: &Path,
-    ) -> anyhow::Result<PickerSyncSummary> {
-        let worker_url = self.worker_lazy.as_ref().map(|(url, _)| url.clone());
-        picker_bridge::PickerV2Bridge::new(dir)
-            .sync(&self.database, worker_url, access)
-            .await
     }
     pub(crate) async fn open(&self, actor: Actor) -> Result<DataContext, Error> {
         DataContext::open(
@@ -219,6 +205,8 @@ impl AiStore {
                     generated.usage,
                     pricing,
                     safety_cap,
+                    "http_adapter",
+                    receipt.decision_id.to_string(),
                     now,
                 )
                 .await;

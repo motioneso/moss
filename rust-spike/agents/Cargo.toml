@@ -33,4 +33,5 @@ uuid = { version = "1", features = ["serde"] }
 landlock = "0.4"
 
 [dev-dependencies]
+uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
