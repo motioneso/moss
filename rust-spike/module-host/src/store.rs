@@ -97,9 +97,14 @@ pub trait Lifecycle: Send + Sync {
     }
     fn discard_snapshot(&self, id: &str, snapshot: &str) -> Result<()>;
 }
-/// Reads and compiles every active module without writing anything. The update trial uses this
-/// because [`Installer::new`] repairs and cleans the module folder as it opens.
-pub fn check_installed(data: &Path, state: &State, moss: &Version) -> Result<()> {
+/// Reads and compiles every active module, writing only to the compile cache. The update trial
+/// uses this because [`Installer::new`] repairs and cleans the module folder as it opens.
+pub fn check_installed(
+    data: &Path,
+    state: &State,
+    moss: &Version,
+    cache: Option<(std::path::PathBuf, safety_core::secret::Secret)>,
+) -> Result<()> {
     let active: Vec<_> = state
         .installed
         .values()
@@ -109,7 +114,11 @@ pub fn check_installed(data: &Path, state: &State, moss: &Version) -> Result<()>
         return Ok(());
     }
     let blobs = vault::Root::open(&data.join("modules"))?.subdir("blobs/sha256")?;
-    let host = Host::new(crate::runtime::Limits::default())?;
+    let limits = crate::runtime::Limits::default();
+    let host = match cache {
+        Some((path, key)) => Host::cached(limits, &path, key)?,
+        None => Host::new(limits)?,
+    };
     crate::warmup::run_parallel(active.len(), crate::warmup::threads(), |at| {
         let digest = &active[at].digest;
         ensure!(trust::valid_digest(digest), "Invalid installed digest");

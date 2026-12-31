@@ -252,7 +252,9 @@ async fn check_modules(platform: &Platform, modules: Option<&Path>) -> Result<()
             .and_then(|catalog| catalog.load())
             .map_err(|_| "modules")?;
         let version = "0.1.0".parse().map_err(|_| "modules")?;
-        moss_module_host::store::check_installed(&settings.data, &state, &version)
+        // The copy carries the live server's compiled code, so unchanged modules load quickly.
+        let cache = crate::modules::compiled_cache(&settings.data, &settings.connector_key);
+        moss_module_host::store::check_installed(&settings.data, &state, &version, cache)
             .map_err(|_| "modules")
     })
     .await
@@ -325,11 +327,16 @@ fn local_references(page: &str) -> impl Iterator<Item = &str> {
 
 /// An install that ships the chat runner must be able to start it. With no arguments it prints
 /// its usage line and exits, so nothing is served.
+/// Started by path, as the service starts it. `moss-run` does not accept the runner's name.
+fn runner_command(install: &Path) -> std::process::Command {
+    moss_launcher::runtime::quiet_command(install.join(program_name("moss-runner")))
+}
+
 fn check_runner(install: &Path) -> Result<(), &'static str> {
     if !install.join(program_name("moss-runner")).is_file() {
         return Ok(());
     }
-    let output = moss_launcher::runtime::command(install, "moss-runner")
+    let output = runner_command(install)
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|_| "runner")?;
@@ -384,6 +391,19 @@ mod tests {
             format!("postgres://role:pw@%2Ftmp%2Fcopy:5432/moss?{READ_ONLY}")
         );
         assert_eq!(copy().url("host=live user=role"), "");
+    }
+
+    #[test]
+    fn the_runner_starts_by_path_in_a_bundled_install() {
+        let install =
+            std::env::temp_dir().join(format!("moss-trial-runner-{}", std::process::id()));
+        std::fs::create_dir_all(install.join("runtime")).unwrap();
+        let command = runner_command(&install);
+        std::fs::remove_dir_all(&install).unwrap();
+        assert_eq!(
+            command.get_program(),
+            install.join(program_name("moss-runner"))
+        );
     }
 
     #[test]

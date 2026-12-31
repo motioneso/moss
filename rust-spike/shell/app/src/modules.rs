@@ -426,6 +426,11 @@ fn compiled_cache_key(settings_key: &str) -> Option<Secret> {
     Some(Secret::new(format!("{:x}", hash.finalize())))
 }
 
+/// Where compiled module code is kept, and the key that signs it.
+pub(crate) fn compiled_cache(data: &Path, settings_key: &str) -> Option<(PathBuf, Secret)> {
+    compiled_cache_key(settings_key).map(|key| (data.join("compiled-code"), key))
+}
+
 /// The old app's connector key variables for `key`: its id and every retired key it still
 /// held, so connector credentials sealed before a rotation keep opening.
 pub fn connector_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
@@ -748,8 +753,7 @@ fn application_with_idle(
             cipher: Arc::new(cipher),
             intelligence,
             version: "0.1.0".parse()?,
-            compiled_cache: compiled_cache_key(&settings.connector_key)
-                .map(|key| (settings.data.join("compiled-code"), key)),
+            compiled_cache: compiled_cache(&settings.data, &settings.connector_key),
             fuel_ceiling: Some(settings.fuel_ceiling.unwrap_or(DEFAULT_FUEL_CEILING)),
             browser_dir: settings.browser_dir.clone(),
         },

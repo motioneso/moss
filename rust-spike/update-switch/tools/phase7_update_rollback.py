@@ -39,6 +39,9 @@ class Rollback(Runner):
         del plan['pauseAfterSnapshot']
         self.plan.write_text(json.dumps(plan))
         self.stop_live()
+        # Without an owner the trial has no module list to read, and that check proves nothing.
+        expect(json.loads((self.instance / 'modules.json').read_text()).get('admin_user_id'),
+               'the module list has an owner for the trial to read as')
         self.baseline = self.root / 'baseline'
         self.copy_fixture(self.instance, self.baseline)
         self.saved_cookies = copy.deepcopy(list(self.cookies))
@@ -211,15 +214,15 @@ class Rollback(Runner):
             self.restart('7.0.0')
             expect(not (self.instance / 'update-fenced').exists(), 'rolled back N accepts work again')
 
-    def trial_broken_build(self):
+    def refused_build(self, file, refused):
         self.reset()
         command([self.tool('backup-fixture'), 'write', '--instance', self.instance, '--name', 'accepted', '--hold-ms', '0'])
-        # The server refuses to start without its sign-in page. Migration and database checks pass.
-        with self.replaced_release(lambda build: (build / 'web/index.html').unlink()):
+        # Migration and database checks pass without this file.
+        with self.replaced_release(lambda build: (build / file).unlink()):
             updater = self.apply_update()
             wait_until(lambda: updater.poll() is not None or self.selected() == '7.1.0',
                        'the broken build is decided', seconds=900)
-            expect(self.selected() == '7.0.0', 'a build that cannot start never goes live')
+            expect(self.selected() == '7.0.0', refused)
             expect(updater.wait(timeout=600) == 1, 'the broken build is refused')
             steps = self.refused_steps()
             expect('checked' in steps and 'trial-intent' in steps and 'trial-passed' not in steps
@@ -228,6 +231,16 @@ class Rollback(Runner):
         self.restart('7.0.0')
         command([self.tool('update-probe'), 'verify-accepted', self.instance])
         expect(True, 'the last write survives the refused build')
+
+    def trial_broken_build(self):
+        # The server refuses to start without its sign-in page.
+        self.refused_build('web/index.html', 'a build that cannot start never goes live')
+
+    def trial_missing_page_file(self):
+        # The server starts, and only the trial's look at the sign-in page finds the gap.
+        self.refused_build('web/app.css', 'a build missing a page file never goes live')
+        expect('the trial start failed: app_files' in Path(self.updater.moss_log).read_text(),
+               'the refusal names the missing app files')
 
     def trial_hang(self):
         self.reset()
@@ -413,6 +426,8 @@ class Rollback(Runner):
             self.migration_failure()
         if self.args.case in ['all', 'trial', 'trial-broken']:
             self.trial_broken_build()
+        if self.args.case in ['all', 'trial', 'trial-pages']:
+            self.trial_missing_page_file()
         if self.args.case in ['all', 'trial', 'trial-hang']:
             self.trial_hang()
         if self.args.case in ['all', 'trial', 'trial-safety']:
@@ -469,7 +484,7 @@ def main():
     parser.add_argument('--peer-port', type=int, default=5198)
     parser.add_argument('--feed-port', type=int, default=5197)
     parser.add_argument('--action-port', type=int, default=5199)
-    parser.add_argument('--case', choices=['all', 'migration', 'trial', 'trial-broken', 'trial-hang', 'trial-safety', 'trial-quiet', 'kills', 'resume', 'accepted-write', 'recovery', 'outbound', 'cohort'], default='all')
+    parser.add_argument('--case', choices=['all', 'migration', 'trial', 'trial-broken', 'trial-pages', 'trial-hang', 'trial-safety', 'trial-quiet', 'kills', 'resume', 'accepted-write', 'recovery', 'outbound', 'cohort'], default='all')
     parser.add_argument('--resume-deadline', type=int, default=900)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()

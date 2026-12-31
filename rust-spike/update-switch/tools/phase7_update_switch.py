@@ -156,7 +156,11 @@ class Runner:
         shutil.copy2(self.tool('moss-launcher'), self.programs / ('moss-launcher' + EXE))
         shutil.copytree(self.args.postgres, old / 'postgres')
         (old / 'web').mkdir()
-        (old / 'web/index.html').write_text('<!doctype html><title>Update server proof</title>')
+        # The real sign-in page, so the trial looks for every file a release must ship.
+        shutil.copy2(REPO / 'rust-spike/shell/assets/index.html', old / 'web/index.html')
+        for name in ('icon.svg', 'app.css', 'boot-theme.js', 'app.js', 'app_bg.wasm',
+                     'package-sections.js', 'goals-today.mjs'):
+            (old / 'web' / name).write_text('')
         source = (REPO / 'rust-spike/bundled-db/src/migrate.rs').read_text()
         folders = re.findall(r'"([^"]+)"', re.search(r'pub const FOLDERS:.*?= \[(.*?)\];', source, re.S)[1])
         folders += [re.search(r'const BOOTSTRAP: &str = "([^"]+)";', source)[1]]
