@@ -827,3 +827,28 @@ fn stale_or_errored_reading_does_not_boost_reserve_in_ranking() {
     assert_eq!(serde_json::to_value(AbArm::A).unwrap(), "a");
     assert_eq!(serde_json::to_value(AbArm::B).unwrap(), "b");
 }
+
+#[test]
+fn local_only_space_refuses_cli_subscription_agent_spawn() {
+    let mut cli = route(1);
+    cli.self_connecting = true;
+    cli.privacy_class = PrivacyClass::LocalOnly;
+    let c = RoutingCatalog {
+        policies: vec![RoutingPolicy {
+            scope: space(None),
+            max_privacy: Some(PrivacyClass::LocalOnly),
+            min_effort: None,
+            pin: Pin::default(),
+        }],
+        ..catalog(vec![cli])
+    };
+    let mut r = request();
+    r.mode = InvocationMode::AgentSpawn;
+    match run(&r, &c, &TelemetrySnapshot::default()) {
+        Err(RoutingError::PrivacyBoundUnsatisfied { bound, rejected }) => {
+            assert_eq!(bound, PrivacyClass::LocalOnly);
+            assert_eq!(rejected.get(&Rejection::PrivacyBound), Some(&1));
+        }
+        other => panic!("CLI subscription spawn escaped LocalOnly bound: {other:?}"),
+    }
+}

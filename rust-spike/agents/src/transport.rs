@@ -383,6 +383,8 @@ mod credential_boundary_tests {
             cwd: "/".into(),
             env: vec![("MOSS_AI_KEY".into(), secret.into())],
             model: None,
+            effort: None,
+            decision_id: None,
             tools: None,
             confinement: None,
         };
@@ -421,6 +423,8 @@ mod credential_boundary_tests {
             cwd: "/".into(),
             env: vec![("LEASE".into(), path.clone())],
             model: None,
+            effort: None,
+            decision_id: None,
             tools: Some(crate::driver::ToolServer {
                 command: "/bin/true".into(),
                 args: vec![],
@@ -474,6 +478,8 @@ mod credential_boundary_tests {
                 dir.path().to_string_lossy().into_owned(),
             )],
             model: None,
+            effort: None,
+            decision_id: None,
             tools: None,
             confinement: None,
         };

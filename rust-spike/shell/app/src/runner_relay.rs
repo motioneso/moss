@@ -66,6 +66,39 @@ struct Relay {
 }
 static RELAY: OnceCell<Arc<Relay>> = OnceCell::const_new();
 
+/// The longest one relayed reply may take. A model on this computer can spend minutes
+/// loading before its first answer. It stays under the agent's ten minute quiet limit and
+/// OpenCode's header timeout, so the relay is the one that reports a reply as too slow.
+const CALL_LIMIT: Duration = Duration::from_secs(540);
+
+/// One entry per model call now waiting at the relay, by account. The agent says nothing until
+/// the whole reply arrives, so the turn must not count that silence as a stall.
+static CALLS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) struct Call(String);
+
+pub(crate) fn call_started(account: String) -> Call {
+    CALLS.lock().expect("relay calls").push(account.clone());
+    Call(account)
+}
+
+pub(crate) fn call_in_flight(account: &str) -> bool {
+    CALLS
+        .lock()
+        .expect("relay calls")
+        .iter()
+        .any(|a| a == account)
+}
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        let mut calls = CALLS.lock().expect("relay calls");
+        if let Some(at) = calls.iter().position(|a| *a == self.0) {
+            calls.swap_remove(at);
+        }
+    }
+}
+
 pub async fn credential(
     db: &Database,
     root: &Path,
@@ -74,7 +107,7 @@ pub async fn credential(
 ) -> anyhow::Result<Value> {
     anyhow::ensure!(
         matches!(choice.kind, "claude" | "opencode"),
-        "Shared agent does not support a credential relay"
+        "Agent does not support a credential relay"
     );
     // Reject imported/unopenable subscription rows before issuing any member bearer.
     let provider = choice
@@ -107,7 +140,7 @@ pub async fn credential(
                 client: reqwest::Client::builder()
                     .no_proxy()
                     .redirect(reqwest::redirect::Policy::none())
-                    .timeout(Duration::from_secs(180))
+                    .timeout(CALL_LIMIT)
                     .build()?,
                 resolver: default_host_resolver(),
                 grants: Mutex::new(HashMap::new()),
@@ -161,7 +194,7 @@ pub async fn credential(
     Ok(if choice.kind == "claude" {
         json!({"type":"claude_relay","token":token.to_string(),"address":relay.address})
     } else {
-        json!({"type":"compatible","key":token.to_string(),"address":relay.address})
+        json!({"type":"compatible_relay","key":token.to_string(),"address":relay.address})
     })
 }
 
@@ -224,6 +257,7 @@ async fn forward(
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
     diag::note("chat-model", "call-started", &[("kind", grant.kind)]);
+    let _call = call_started(grant.access.actor_user_id().to_string());
     match request(&relay, &grant, uri.path(), body, &headers).await {
         Ok((content_type, output)) => {
             diag::note("chat-model", "call-finished", &[("kind", grant.kind)]);
@@ -296,13 +330,14 @@ async fn request(
     let cx = DataContext::open(&relay.database, access)
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
-    let row = cx.db().query_opt("SELECT p.encrypted_credential,p.base_url,p.auth_method,p.provider_kind::text,p.privacy_class FROM app.ai_provider_configs p WHERE p.id=$1 AND p.status='active' AND p.purpose='assistant' AND EXISTS (SELECT 1 FROM app.users actor WHERE actor.id=app.current_actor_user_id() AND actor.status='active') AND EXISTS (SELECT 1 FROM app.ai_configured_models m WHERE m.provider_config_id=p.id AND m.provider_model_id=$2 AND m.status='active' AND 'chat'=ANY(m.capabilities))", &[&provider, &model]).await?.ok_or_else(|| anyhow::anyhow!("Provider unavailable"))?;
+    let row = cx.db().query_opt("SELECT p.encrypted_credential,p.base_url,p.auth_method,p.provider_kind::text,p.privacy_class,p.acp_agent_id FROM app.ai_provider_configs p WHERE p.id=$1 AND p.status='active' AND p.purpose='assistant' AND EXISTS (SELECT 1 FROM app.users actor WHERE actor.id=app.current_actor_user_id() AND actor.status='active') AND EXISTS (SELECT 1 FROM app.ai_configured_models m WHERE m.provider_config_id=p.id AND m.provider_model_id=$2 AND m.status='active' AND 'chat'=ANY(m.capabilities))", &[&provider, &model]).await?.ok_or_else(|| anyhow::anyhow!("Provider unavailable"))?;
     cx.commit()
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
     let auth: String = row.get(2);
     let provider_kind: String = row.get(3);
     let privacy_raw: String = row.get(4);
+    let acp_agent_id: Option<String> = row.get(5);
     anyhow::ensure!(
         (kind == "claude" && provider_kind == "anthropic" && auth == "cli")
             || (kind == "opencode" && provider_kind == "openai-compatible"),
@@ -319,7 +354,12 @@ async fn request(
         None if kind == "claude" => "https://api.anthropic.com".into(),
         None => anyhow::bail!("Endpoint unavailable"),
     };
-    let privacy = crate::module_ai::parse_privacy_class(&privacy_raw, &auth, Some(&base));
+    let privacy = crate::module_ai::parse_route_privacy_class(
+        &privacy_raw,
+        &auth,
+        acp_agent_id.as_deref(),
+        Some(&base),
+    );
     let mut url = reqwest::Url::parse(&base)?;
     anyhow::ensure!(
         moss_module_host::ai::valid_endpoint_url(&base)
@@ -362,13 +402,9 @@ pub(crate) async fn transmit_guarded(
     headers: &HeaderMap,
 ) -> anyhow::Result<(String, Vec<u8>)> {
     if privacy == PrivacyClass::LocalOnly {
-        let local_client = build_local_only_client(
-            &url,
-            Duration::from_secs(180),
-            Duration::from_secs(10),
-            resolver,
-        )
-        .map_err(|_| anyhow::anyhow!("Endpoint unavailable"))?;
+        let local_client =
+            build_local_only_client(&url, CALL_LIMIT, Duration::from_secs(10), resolver)
+                .map_err(|_| anyhow::anyhow!("Endpoint unavailable"))?;
         return transmit(&local_client, url, key, kind, body, headers).await;
     }
     transmit(client, url, key, kind, body, headers).await
@@ -435,8 +471,12 @@ async fn transmit(
     // No upstream headers, remote errors, redirects or credential-bearing diagnostics escape.
     Ok((content_type, output))
 }
+/// Real keys are long. A shorter value is a placeholder, such as the name of a local server,
+/// and ordinary replies may contain it.
+const MIN_SECRET_LEN: usize = 8;
+
 fn echoes(output: &[u8], key: &str) -> bool {
-    if key.is_empty() {
+    if key.len() < MIN_SECRET_LEN {
         return false;
     }
     fn value_echoes(value: &Value, key: &str) -> bool {
@@ -548,6 +588,9 @@ mod tests {
             provider: Some(Uuid::new_v4()),
             shared: true,
             ready: true,
+            effort: None,
+            decision_id: None,
+            privacy_class: PrivacyClass::Cloud,
         };
         let result = credential(
             &Database::unconnected("postgres://unused/moss", safety_core::db::RuntimeRole::App),
@@ -600,8 +643,11 @@ mod tests {
         assert!(allowed_path("claude", "/v1/messages"));
         assert!(!allowed_path("claude", "/v1/chat/completions"));
         assert!(!allowed_path("opencode", "/v1/files"));
-        assert!(echoes(br#"{"text":"se\u0063ret"}"#, "secret"));
-        assert!(echoes(b"data: {\"text\":\"se\\u0063ret\"}\n\n", "secret"));
+        assert!(echoes(br#"{"text":"topse\u0063ret"}"#, "topsecret"));
+        assert!(echoes(
+            b"data: {\"text\":\"topse\\u0063ret\"}\n\n",
+            "topsecret"
+        ));
     }
     #[tokio::test]
     async fn relay_rejects_missing_expired_and_wrong_model_authorization_before_database_access() {

@@ -158,6 +158,8 @@ async fn main() {
         cwd: work.clone(),
         env,
         model,
+        effort: None,
+        decision_id: None,
         tools: Some(ToolServer {
             command: gateway_bin,
             args: vec![],

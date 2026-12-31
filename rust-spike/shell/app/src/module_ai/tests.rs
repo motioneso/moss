@@ -257,3 +257,36 @@ async fn enclave_bound_refuses_cloud_route_with_zero_bytes_sent_and_claims_no_ve
         }
     }
 }
+
+#[test]
+fn cli_subscription_agents_are_strictly_cloud_whatever_their_label_says() {
+    for agent in [
+        Some("claude-acp"),
+        Some("codex-acp"),
+        Some("antigravity-acp"),
+    ] {
+        assert_eq!(
+            parse_route_privacy_class("local_only", "api_key", agent, Some("http://127.0.0.1:1")),
+            PrivacyClass::Cloud,
+            "{agent:?} must be Cloud even with a local label"
+        );
+        assert_eq!(
+            parse_route_privacy_class("enclave", "api_key", agent, None),
+            PrivacyClass::Cloud,
+            "{agent:?} must be Cloud even with an enclave label"
+        );
+    }
+    assert_eq!(
+        parse_route_privacy_class("local_only", "cli", None, None),
+        PrivacyClass::Cloud
+    );
+    assert_eq!(
+        parse_route_privacy_class(
+            "local_only",
+            "api_key",
+            Some("opencode"),
+            Some("http://127.0.0.1:1")
+        ),
+        PrivacyClass::LocalOnly
+    );
+}

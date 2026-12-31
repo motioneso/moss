@@ -19,6 +19,7 @@ pub struct CodexSession {
     approver: Approver,
     thread_id: String,
     pub model: String,
+    effort: Option<EffortLevel>,
     /// Files removed by each `fileChange` item, by item id.
     deletes: HashMap<String, Vec<String>>,
 }
@@ -26,6 +27,42 @@ pub struct CodexSession {
 /// A TOML string literal. JSON string escapes are valid TOML basic-string escapes.
 fn toml_str(s: &str) -> String {
     serde_json::to_string(s).expect("string")
+}
+
+/// Codex's highest effort is `xhigh`.
+fn codex_effort(effort: EffortLevel) -> &'static str {
+    match effort {
+        EffortLevel::Max => EffortLevel::XHigh.as_str(),
+        other => other.as_str(),
+    }
+}
+
+/// Effort reaches Codex through both its launch config and the thread/turn protocol fields.
+fn codex_args(effort: Option<EffortLevel>, servers: String) -> Vec<String> {
+    let mut args = vec!["app-server".to_string(), "-c".into(), servers];
+    if let Some(effort) = effort {
+        args.extend([
+            "-c".into(),
+            format!("model_reasoning_effort={}", toml_str(codex_effort(effort))),
+        ]);
+    }
+    args
+}
+
+fn thread_params(spec: &LaunchSpec) -> Value {
+    let mut params = json!({
+        "cwd": spec.cwd,
+        "approvalPolicy": "on-request",
+        "sandbox": "read-only",
+        "ephemeral": true,
+    });
+    if let Some(m) = &spec.model {
+        params["model"] = json!(m);
+    }
+    if let Some(effort) = spec.effort {
+        params["config"] = json!({"model_reasoning_effort": codex_effort(effort)});
+    }
+    params
 }
 
 impl CodexSession {
@@ -53,7 +90,7 @@ impl CodexSession {
             }
             None => "mcp_servers={}".into(),
         };
-        let args = vec!["app-server".to_string(), "-c".into(), servers];
+        let args = codex_args(spec.effort, servers);
         let lines = JsonLines::spawn(spec, &args)?;
         let mut rpc = JsonRpc::new(lines);
         let setup = Duration::from_secs(60);
@@ -67,15 +104,7 @@ impl CodexSession {
 
         // With no model named, Codex uses the person's own configured default. Its model list
         // is a built-in catalogue and does not say what their sign-in or provider accepts.
-        let mut params = json!({
-            "cwd": spec.cwd,
-            "approvalPolicy": "on-request",
-            "sandbox": "read-only",
-            "ephemeral": true,
-        });
-        if let Some(m) = &spec.model {
-            params["model"] = json!(m);
-        }
+        let params = thread_params(spec);
         let started = rpc.call("thread/start", params, setup).await?;
         let model = started["model"]
             .as_str()
@@ -91,6 +120,7 @@ impl CodexSession {
             approver,
             thread_id,
             model,
+            effort: spec.effort,
             deletes: HashMap::new(),
         })
     }
@@ -100,20 +130,23 @@ impl CodexSession {
         text: &str,
         events: &EventSink,
     ) -> Result<TurnOutcome, AgentError> {
-        let turn_req = self
-            .rpc
-            .start_request(
-                "turn/start",
-                json!({
-                    "threadId": self.thread_id,
-                    "input": [{"type": "text", "text": text}],
-                }),
-            )
-            .await?;
+        let mut turn_params = json!({
+            "threadId": self.thread_id,
+            "input": [{"type": "text", "text": text}],
+        });
+        if let Some(effort) = self.effort {
+            turn_params["effort"] = json!(codex_effort(effort));
+        }
+        let turn_req = self.rpc.start_request("turn/start", turn_params).await?;
         let mut tools_used = Vec::new();
         let mut text_out = String::new();
         // Each update reports the latest model call; the turn's count is their sum.
-        let (mut input, mut output): (Option<u64>, Option<u64>) = (None, None);
+        let (mut input, mut output, mut cached, mut reasoning): (
+            Option<u64>,
+            Option<u64>,
+            Option<u64>,
+            Option<u64>,
+        ) = (None, None, None, None);
         loop {
             match self.rpc.next(TURN_QUIET).await? {
                 Inbound::Response { id, result: Err(e) } if id == turn_req => {
@@ -154,16 +187,30 @@ impl CodexSession {
                         let last = &params["tokenUsage"]["last"];
                         let last_in = last["inputTokens"].as_u64();
                         let last_out = last["outputTokens"].as_u64();
+                        let last_cached = last["cachedInputTokens"].as_u64();
+                        let last_reasoning = last["reasoningOutputTokens"].as_u64();
                         if let Some(n) = last_in {
                             input = Some(input.unwrap_or(0) + n);
                         }
                         if let Some(n) = last_out {
                             output = Some(output.unwrap_or(0) + n);
                         }
-                        if last_in.is_some() || last_out.is_some() {
+                        if let Some(n) = last_cached {
+                            cached = Some(cached.unwrap_or(0) + n);
+                        }
+                        if let Some(n) = last_reasoning {
+                            reasoning = Some(reasoning.unwrap_or(0) + n);
+                        }
+                        if last_in.is_some()
+                            || last_out.is_some()
+                            || last_cached.is_some()
+                            || last_reasoning.is_some()
+                        {
                             events(AgentEvent::Usage {
                                 input_tokens: last_in,
                                 output_tokens: last_out,
+                                cached_input_tokens: last_cached,
+                                reasoning_tokens: last_reasoning,
                             });
                         }
                     }
@@ -175,12 +222,16 @@ impl CodexSession {
                         return Ok(TurnOutcome {
                             text: text_out,
                             tools_used,
-                            usage: (input.is_some() || output.is_some()).then_some(
-                                crate::driver::TurnUsage {
-                                    input_tokens: input,
-                                    output_tokens: output,
-                                },
-                            ),
+                            usage: (input.is_some()
+                                || output.is_some()
+                                || cached.is_some()
+                                || reasoning.is_some())
+                            .then_some(crate::driver::TurnUsage {
+                                input_tokens: input,
+                                output_tokens: output,
+                                cached_input_tokens: cached,
+                                reasoning_tokens: reasoning,
+                            }),
                             model: None,
                         });
                     }
@@ -282,5 +333,40 @@ fn classify_error(e: &str) -> AgentError {
         AgentError::NotSignedIn(e.into())
     } else {
         AgentError::Rpc(e.into())
+    }
+}
+
+#[cfg(test)]
+mod effort_tests {
+    use super::*;
+
+    #[test]
+    fn codex_receives_effort_in_config_and_protocol_params() {
+        let spec = LaunchSpec {
+            kind: AgentKind::Codex,
+            record: None,
+            program: "/unused".into(),
+            cwd: "/unused".into(),
+            env: vec![],
+            model: Some("gpt".into()),
+            effort: Some(EffortLevel::Medium),
+            decision_id: Some(uuid::Uuid::nil()),
+            tools: None,
+            confinement: None,
+        };
+        let args = codex_args(spec.effort, "mcp_servers={}".into());
+        assert_eq!(
+            args.iter().filter(|a| a.as_str() == "-c").count(),
+            2,
+            "servers and effort config: {args:?}"
+        );
+        assert!(args
+            .iter()
+            .any(|a| a.contains("model_reasoning_effort=\"medium\"")));
+        let params = thread_params(&spec);
+        assert_eq!(params["config"]["model_reasoning_effort"], "medium");
+        assert_eq!(params["model"], "gpt");
+        assert!(!args.join(" ").contains("sk-"));
+        assert_eq!(codex_effort(EffortLevel::Max), "xhigh");
     }
 }

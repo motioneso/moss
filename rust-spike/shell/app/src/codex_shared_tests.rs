@@ -204,6 +204,8 @@ fn real_codex_launch_reads_the_seeded_file_and_cannot_write_the_canonical() {
     );
     let home = root.join("accounts").join(member.to_string()).join("home");
     let setup = AccountSetup {
+        effort: None,
+        decision_id: None,
         kind: AgentKind::Codex,
         record: None,
         program: "/bin/true".into(),

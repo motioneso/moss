@@ -123,6 +123,8 @@ async fn turn(kind: AgentKind, script: &str, message: &str) -> (String, Vec<Appr
         sign_in_home: home,
         person_home: true,
         model: None,
+        effort: None,
+        decision_id: None,
     };
     let cards: Arc<Mutex<Vec<ApprovalCard>>> = Arc::default();
     let seen = cards.clone();

@@ -11,7 +11,7 @@
 //! provider gives the member only a scoped local relay bearer. The provider secret stays in the
 //! server for that path. Legacy parity: acp-launch-credential.ts and acp-host.ts.
 use moss_agents::launch;
-use moss_platform_routing::router::InvocationMode;
+use moss_platform_routing::router::{EffortLevel, InvocationMode, PrivacyClass};
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -65,6 +65,12 @@ pub struct Choice {
     pub shared: bool,
     /// Chat can run this entry now. False for an entry that only names its agent.
     pub ready: bool,
+    /// Effort chosen by the model router for this launch.
+    pub effort: Option<EffortLevel>,
+    /// Router decision receipt linked to this launch.
+    pub decision_id: Option<uuid::Uuid>,
+    /// The chosen route's privacy class. LocalOnly and Enclave spawns must use the relay.
+    pub privacy_class: PrivacyClass,
 }
 
 /// One saved chat entry, as the chat runner and the model picker see it.
@@ -121,6 +127,16 @@ pub(crate) async fn preview_choice(
     crate::module_ai::select_chat_choice(db, access, runner, InvocationMode::PreviewNoLog).await
 }
 
+fn effort_name(effort: EffortLevel) -> &'static str {
+    match effort {
+        EffortLevel::Low => "low",
+        EffortLevel::Medium => "medium",
+        EffortLevel::High => "high",
+        EffortLevel::XHigh => "xhigh",
+        EffortLevel::Max => "max",
+    }
+}
+
 /// File names an agent program can have. Windows cannot start a bare name, so its installs are
 /// `.exe` or `.cmd` (an npm shim).
 fn program_names(name: &str, windows: bool) -> Vec<String> {
@@ -165,6 +181,17 @@ fn find_program_on(
         .find(|p| p.is_file())
 }
 
+/// The decision receipt and agent kind behind an account's next turn.
+pub(crate) fn turn_decision(runner: &Path, account: &str) -> Option<(uuid::Uuid, String)> {
+    let raw = std::fs::read_to_string(runner.join(FILE)).ok()?;
+    let all: Value = serde_json::from_str(&raw).ok()?;
+    let entry = &all["accounts"][account];
+    Some((
+        entry["decision_id"].as_str()?.parse().ok()?,
+        entry["kind"].as_str()?.to_owned(),
+    ))
+}
+
 /// Sets or removes one account's entry. Returns true when the file changed.
 pub fn apply(
     runner: &Path,
@@ -189,6 +216,8 @@ pub fn apply(
                 "sign_in_home": home,
                 "person_home": false,
                 "model": choice.model,
+                "effort": choice.effort.map(effort_name),
+                "decision_id": choice.decision_id,
             });
             if choice.kind == "acp" {
                 entry["record"] = json!(launch_record(choice, program));
@@ -344,6 +373,9 @@ mod tests {
             provider: None,
             shared: false,
             ready: true,
+            effort: None,
+            decision_id: None,
+            privacy_class: PrivacyClass::Cloud,
         }
     }
 
@@ -411,6 +443,9 @@ mod tests {
             provider: None,
             shared: false,
             ready: true,
+            effort: None,
+            decision_id: None,
+            privacy_class: PrivacyClass::Cloud,
         };
         apply(&root, "a", Some((&choice, Path::new("/opt/muse")))).unwrap();
         let text = std::fs::read_to_string(root.join(FILE)).unwrap();
@@ -436,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_holds_only_the_five_known_fields() {
+    fn an_entry_holds_only_the_known_fields() {
         let dir = scratch();
         apply(&dir, "alice", Some((&choice("m"), &dir.join("claude")))).unwrap();
         let file: Value =
@@ -450,7 +485,15 @@ mod tests {
         keys.sort();
         assert_eq!(
             keys,
-            ["kind", "model", "person_home", "program", "sign_in_home"]
+            [
+                "decision_id",
+                "effort",
+                "kind",
+                "model",
+                "person_home",
+                "program",
+                "sign_in_home"
+            ]
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

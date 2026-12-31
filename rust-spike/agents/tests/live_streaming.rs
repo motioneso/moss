@@ -220,6 +220,8 @@ async fn assert_streams_steps_and_text(kind: AgentKind, script: &str, expected_t
         sign_in_home: home,
         person_home: true,
         model: None,
+        effort: None,
+        decision_id: None,
     };
 
     let recorded: Arc<Mutex<Vec<AgentEvent>>> = Arc::default();
