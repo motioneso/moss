@@ -46,6 +46,9 @@ fn rules_ask(config: &serde_json::Value, agent: &str) -> bool {
     };
     asks(&config["permission"])
         && (agent.is_empty() || asks(&config["agent"][agent]["permission"]))
+        && ["build", "plan"]
+            .iter()
+            .all(|mode| asks(&config["mode"][mode]["permission"]))
         && config["default_agent"] == "build"
         && config.get("permissions").is_none()
         && config.get("agents").is_none()

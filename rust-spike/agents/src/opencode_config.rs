@@ -6,12 +6,14 @@
 //! OpenCode 1 rejects OpenCode 2's `permissions` and `agents` keys and never starts.
 //!
 //! The rule is set globally and for each built-in agent, and `default_agent` is pinned to
-//! `build`. The runner also turns project config off. Helper agents are turned off, because a
-//! user-defined one with allow rules would run without asking.
+//! `build`. OpenCode 1 applies its older `mode` key on top of `agent`, so `build` and `plan`
+//! carry the rule there too. The runner also turns project config off. Helper agents are turned
+//! off, because a user-defined one with allow rules would run without asking.
 //!
-//! Two things can still switch asking off. OpenCode 1 lets a `build` agent rule in its own
-//! config folder, written with wildcards or in another order, win over this one. OpenCode 2
-//! honours an "always allow" saved for the folder; Moss only ever answers "allow once".
+//! Settings can still get round this. OpenCode 1 lets a `build` rule written with wildcards or
+//! in another key order win. OpenCode 2 honours an "always allow" saved for the folder, though
+//! Moss only ever answers "allow once". Tool servers, plugins and custom tools a person added to
+//! OpenCode, and settings pushed by a machine or organisation, are not covered or tested.
 
 use serde_json::{json, Map, Value};
 
@@ -52,16 +54,21 @@ fn object(value: &mut Value) -> &mut Map<String, Value> {
     value.as_object_mut().expect("object")
 }
 
+/// The agents OpenCode 1 also reads from `mode`. A helper named there becomes a main agent.
+const MODES: &[&str] = &["build", "plan"];
+
 /// Sets the permission rule and the default agent on a config object.
 pub fn protect(config: &mut Value) {
     let root = object(config);
     let rules = permission_rules();
     root.insert("permission".into(), rules.clone());
     root.insert("default_agent".into(), json!("build"));
-    let agents = object(root.entry("agent").or_insert_with(|| json!({})));
-    for name in BUILT_IN_AGENTS {
-        let agent = agents.entry(*name).or_insert_with(|| json!({}));
-        object(agent).insert("permission".into(), rules.clone());
+    for (key, names) in [("agent", BUILT_IN_AGENTS), ("mode", MODES)] {
+        let agents = object(root.entry(key).or_insert_with(|| json!({})));
+        for name in names {
+            let agent = agents.entry(*name).or_insert_with(|| json!({}));
+            object(agent).insert("permission".into(), rules.clone());
+        }
     }
 }
 
@@ -121,7 +128,8 @@ mod tests {
         let agents = BUILT_IN_AGENTS
             .iter()
             .map(|a| &config["agent"][a]["permission"]);
-        for rules in agents.chain([&config["permission"]]) {
+        let modes = MODES.iter().map(|m| &config["mode"][m]["permission"]);
+        for rules in agents.chain(modes).chain([&config["permission"]]) {
             for action in ASK_ACTIONS {
                 assert_eq!(rules[action], "ask", "{action}");
             }
