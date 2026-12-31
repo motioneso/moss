@@ -61,6 +61,31 @@ impl Announced {
     }
 }
 
+/// Finds the agent's effort setting among its advertised session config options and returns
+/// `(configId, value)`. `None` when the agent does not support effort control.
+fn effort_config(created: &Value, effort: EffortLevel) -> Option<(String, String)> {
+    let wanted = effort.as_str();
+    let option = created["configOptions"].as_array()?.iter().find(|o| {
+        o["id"].as_str().is_some_and(|id| {
+            let id = id.to_ascii_lowercase();
+            id.contains("effort")
+                || id.contains("thought")
+                || id.contains("think")
+                || id.contains("reasoning")
+        })
+    })?;
+    let config_id = option["id"].as_str()?.to_string();
+    let value = option["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|o| o["value"].as_str())
+        .find(|v| v.eq_ignore_ascii_case(wanted))
+        .unwrap_or(wanted)
+        .to_string();
+    Some((config_id, value))
+}
+
 impl AcpSession {
     pub async fn start(spec: &LaunchSpec, approver: Approver) -> Result<Self, AgentError> {
         let record = spec
@@ -140,6 +165,20 @@ impl AcpSession {
             Some(m) => m.clone(),
             None => current.unwrap_or_else(|| "default".into()),
         };
+        // Effort is an optional ACP session setting: apply it when the agent offers one, and
+        // keep the session's default when the agent does not support it.
+        if let Some((config_id, value)) = spec.effort.and_then(|e| effort_config(&created, e)) {
+            let set = rpc
+                .call(
+                    "session/set_config_option",
+                    json!({"sessionId": session_id, "configId": config_id, "value": value}),
+                    setup,
+                )
+                .await;
+            if set.is_err() {
+                eprintln!("moss-acp: agent refused the effort setting; using its default");
+            }
+        }
         Ok(Self {
             rpc,
             approver,
@@ -365,5 +404,29 @@ mod tests {
         assert_eq!(announce(&mut announced, "1", &json!({})).name, None);
         announce(&mut announced, "", &named);
         assert_eq!(recall(&announced, "").name, None);
+    }
+}
+
+#[cfg(test)]
+mod effort_tests {
+    use super::*;
+
+    #[test]
+    fn acp_effort_uses_an_offered_setting_and_skips_when_unsupported() {
+        let created = json!({
+            "configOptions": [
+                {"id": "model", "options": [{"value": "m"}]},
+                {"id": "thought_level", "options": [{"value": "Low"}, {"value": "High"}]}
+            ]
+        });
+        assert_eq!(
+            effort_config(&created, EffortLevel::High),
+            Some(("thought_level".into(), "High".into()))
+        );
+        assert_eq!(
+            effort_config(&json!({"configOptions": []}), EffortLevel::High),
+            None
+        );
+        assert_eq!(effort_config(&json!({}), EffortLevel::Low), None);
     }
 }

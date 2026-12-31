@@ -54,8 +54,27 @@ pub(crate) fn parse_privacy_class(
     auth_method: &str,
     base_url: Option<&str>,
 ) -> PrivacyClass {
+    parse_route_privacy_class(raw, auth_method, None, base_url)
+}
+
+/// CLI-subscription agents connect directly to cloud vendor endpoints and can never be
+/// confined, so they are always `Cloud` whatever label their row carries.
+pub(crate) fn is_self_connecting_cli_agent(auth_method: &str, acp_agent_id: Option<&str>) -> bool {
+    auth_method == "cli"
+        || matches!(
+            acp_agent_id,
+            Some("claude-acp" | "codex-acp" | "antigravity-acp")
+        )
+}
+
+pub(crate) fn parse_route_privacy_class(
+    raw: &str,
+    auth_method: &str,
+    acp_agent_id: Option<&str>,
+    base_url: Option<&str>,
+) -> PrivacyClass {
     let _ = base_url;
-    if auth_method == "cli" {
+    if is_self_connecting_cli_agent(auth_method, acp_agent_id) {
         return PrivacyClass::Cloud;
     }
     match raw {
@@ -226,6 +245,7 @@ pub(crate) struct RouteMeta {
     pub pricing: Option<Pricing>,
     pub safety_cap_usd: Option<f64>,
     pub updated_at_micros: i64,
+    pub privacy_class: PrivacyClass,
 }
 
 #[derive(Clone)]
@@ -400,8 +420,14 @@ impl AiStore {
             let chat_ready = crate::runner_config::ready(&entry, runner, self.cipher.as_deref());
 
             let kind = parse_route_kind(&route_kind_raw, &auth_method, &provider_kind);
-            let privacy_class =
-                parse_privacy_class(&privacy_raw, &auth_method, base_url.as_deref());
+            let self_connecting =
+                is_self_connecting_cli_agent(&auth_method, acp_agent_id.as_deref());
+            let privacy_class = parse_route_privacy_class(
+                &privacy_raw,
+                &auth_method,
+                acp_agent_id.as_deref(),
+                base_url.as_deref(),
+            );
             let mut eligibility = parse_call_classes(&eligibility_raw);
             if !assistant {
                 eligibility.retain(|c| *c == CallClass::Transcription && compatible);
@@ -434,7 +460,7 @@ impl AiStore {
                 provider: provider_kind,
                 kind,
                 privacy_class,
-                self_connecting: auth_method == "cli",
+                self_connecting,
                 active,
                 eligibility,
                 has_background_path: has_http_path,
@@ -464,6 +490,7 @@ impl AiStore {
                     pricing,
                     safety_cap_usd,
                     updated_at_micros,
+                    privacy_class,
                 },
             );
         }

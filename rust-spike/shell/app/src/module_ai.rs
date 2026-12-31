@@ -8,9 +8,13 @@ mod catalog;
 #[cfg(test)]
 mod gate_extra_tests;
 #[cfg(test)]
+mod gate_p2a_tests;
+#[cfg(test)]
 mod gate_tests;
 mod jobs;
+mod picker_bridge;
 mod telemetry;
+pub(crate) use picker_bridge::PickerSyncSummary;
 #[cfg(test)]
 mod tests;
 
@@ -47,7 +51,7 @@ use std::{cmp::Ordering, collections::BTreeMap, path::Path, sync::Arc};
 use tokio::{runtime::Runtime, sync::OnceCell};
 use uuid::Uuid;
 
-pub(crate) use catalog::{http_protocol, parse_privacy_class};
+pub(crate) use catalog::{http_protocol, parse_privacy_class, parse_route_privacy_class};
 use catalog::{task_type_for_capability, BindingMeta, RouteMeta};
 use telemetry::unix_now;
 
@@ -82,6 +86,18 @@ impl AiStore {
     pub fn with_resolver(mut self, resolver: HostResolver) -> Self {
         self.resolver = resolver;
         self
+    }
+    /// Optional picker v2 import for hosts that point at a data folder. Uses the worker pool
+    /// for shared-route telemetry when configured, so non-owner writers still apply.
+    pub(crate) async fn sync_picker_v2_bridge(
+        &self,
+        access: &AccessContext,
+        dir: &Path,
+    ) -> anyhow::Result<PickerSyncSummary> {
+        let worker_url = self.worker_lazy.as_ref().map(|(url, _)| url.clone());
+        picker_bridge::PickerV2Bridge::new(dir)
+            .sync(&self.database, worker_url, access)
+            .await
     }
     pub(crate) async fn open(&self, actor: Actor) -> Result<DataContext, Error> {
         DataContext::open(
@@ -446,6 +462,94 @@ fn to_runner_choice(
         provider: Some(receipt.chosen.route.id),
         shared: meta.owner_user_id != actor_id,
         ready: meta.chat_ready,
+        effort: receipt.chosen.effort,
+        decision_id: Some(receipt.decision_id),
+        privacy_class: meta.privacy_class,
+    })
+}
+
+/// Picks the route and model for an agent launched inside a space. `InvocationMode::AgentSpawn`
+/// applies the space's privacy bound and provider pin fail-closed before any agent starts.
+pub(crate) async fn select_agent_spawn_choice(
+    db: &Database,
+    access: &AccessContext,
+    runner: Option<&Path>,
+    space_id: Option<&str>,
+    task_type: moss_platform_routing::router::TaskType,
+    effort: Option<moss_platform_routing::router::EffortLevel>,
+) -> Result<crate::runner_config::Choice, DecideError> {
+    let cipher = runner
+        .and_then(|root| crate::runner_credential::cipher(root).ok())
+        .map(Arc::new);
+    let store = AiStore::new(db.clone(), cipher);
+    let actor = Actor::from_authenticated_session(access.actor_user_id(), Uuid::new_v4());
+    let loaded = store
+        .load_catalog(
+            actor,
+            runner,
+            InvocationMode::AgentSpawn,
+            None,
+            Capability::Chat,
+            true,
+        )
+        .await
+        .map_err(DecideError::Store)?;
+    let request = RoutingRequest {
+        decision_id: Uuid::new_v4(),
+        capability: Capability::Chat,
+        task_type,
+        tier: Tier::Interactive,
+        mode: InvocationMode::AgentSpawn,
+        preview_of: None,
+        space_id: space_id.map(str::to_owned),
+        task_key: None,
+        max_privacy: None,
+        min_effort: effort,
+        effort,
+        user_override: loaded.user_override.clone(),
+        exclude_family: None,
+        best: false,
+        retry: None,
+        policy_version: POLICY_VERSION,
+    };
+    let receipt = decide_shadow(
+        &store,
+        actor,
+        &request,
+        &loaded.catalog,
+        unix_now(),
+        |a, b| {
+            chat_incumbent_cmp(
+                a,
+                b,
+                access.actor_user_id(),
+                &loaded.routes_meta,
+                &loaded.bindings_meta,
+            )
+        },
+    )
+    .await?;
+    let meta = loaded
+        .routes_meta
+        .get(&receipt.chosen.route.id)
+        .ok_or(DecideError::Routing(RoutingError::NoEligibleRoute {
+            rejected: BTreeMap::new(),
+        }))?;
+    let (kind, program_name) =
+        meta.chat_agent
+            .ok_or(DecideError::Routing(RoutingError::NoEligibleRoute {
+                rejected: BTreeMap::new(),
+            }))?;
+    Ok(crate::runner_config::Choice {
+        kind,
+        program_name,
+        model: Some(receipt.chosen.provider_model_id.clone()),
+        provider: Some(receipt.chosen.route.id),
+        shared: meta.owner_user_id != access.actor_user_id(),
+        ready: meta.chat_ready,
+        effort: receipt.chosen.effort,
+        decision_id: Some(receipt.decision_id),
+        privacy_class: meta.privacy_class,
     })
 }
 

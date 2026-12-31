@@ -439,6 +439,8 @@
     "test:rust-profile-settings": "tsx rust-spike/shell/tools/profile-settings-gate.ts",
     "test:rust-assistant-settings": "tsx rust-spike/shell/tools/assistant-settings-gate.ts",
     "test:rust-model-router-p1": "tsx rust-spike/shell/tools/model-router-p1-gate.ts",
+    "test:rust-model-router-p2a": "tsx rust-spike/shell/tools/model-router-p2a-gate.ts",
+    "test:rust-model-router-p2a-negative": "python3 rust-spike/agents/tools/phase2a-negative-controls.py",
     "test:rust-activity-settings": "tsx rust-spike/shell/tools/activity-settings-gate.ts",
     "test:rust-agents-events": "tsx rust-spike/shell/tools/agents-events-gate.ts",
     "test:rust-agents-events-live": "tsx rust-spike/shell/tools/agents-events-live.ts",

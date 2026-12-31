@@ -27,6 +27,7 @@ hex = "0.4"
 libc = "0.2"
 portable-pty = "0.9"
 thiserror = "2"
+uuid = { version = "1", features = ["serde"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4"

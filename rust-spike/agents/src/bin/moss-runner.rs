@@ -69,6 +69,10 @@ struct AgentConfig {
     #[serde(default)]
     person_home: bool,
     model: Option<String>,
+    #[serde(default)]
+    effort: Option<EffortLevel>,
+    #[serde(default)]
+    decision_id: Option<uuid::Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -155,6 +159,8 @@ fn parse_accounts(raw: &str) -> Result<HashMap<String, AccountSetup>, String> {
                     sign_in_home: agent.sign_in_home,
                     person_home: agent.person_home,
                     model: agent.model,
+                    effort: agent.effort,
+                    decision_id: agent.decision_id,
                 },
             ))
         })
@@ -221,6 +227,8 @@ impl Accounts {
                         &new.sign_in_home,
                         new.person_home,
                         &new.model,
+                        new.effort,
+                        new.decision_id,
                     ) != (
                         old.kind,
                         &old.record,
@@ -228,6 +236,8 @@ impl Accounts {
                         &old.sign_in_home,
                         old.person_home,
                         &old.model,
+                        old.effort,
+                        old.decision_id,
                     )
                 }) != Some(false)
             })
@@ -479,7 +489,7 @@ async fn serve(
                         .await
                     {
                         Ok(t) => {
-                            json!({"event": "done", "text": t.text, "tools_used": t.tools_used, "usage": t.usage.map(|u| json!({"inputTokens": u.input_tokens, "outputTokens": u.output_tokens})), "model": t.model})
+                            json!({"event": "done", "text": t.text, "tools_used": t.tools_used, "usage": t.usage.map(|u| json!({"inputTokens": u.input_tokens, "outputTokens": u.output_tokens, "cachedInputTokens": u.cached_input_tokens, "reasoningTokens": u.reasoning_tokens})), "model": t.model})
                         }
                         // Agent output can contain credentials; keep both log and response generic.
                         Err(e) => {
@@ -575,8 +585,16 @@ fn event_json(e: &AgentEvent) -> Value {
         AgentEvent::Usage {
             input_tokens,
             output_tokens,
+            cached_input_tokens,
+            reasoning_tokens,
         } => {
-            json!({"event": "usage", "inputTokens": input_tokens, "outputTokens": output_tokens})
+            json!({
+                "event": "usage",
+                "inputTokens": input_tokens,
+                "outputTokens": output_tokens,
+                "cachedInputTokens": cached_input_tokens,
+                "reasoningTokens": reasoning_tokens
+            })
         }
         other => json!({"event": "other", "detail": format!("{other:?}")}),
     }
@@ -727,6 +745,18 @@ mod tests {
             cfg._accounts["alice"].sign_in_home,
             cfg._accounts["bob"].sign_in_home
         );
+    }
+
+    #[test]
+    fn accounts_file_reads_effort_and_decision_id() {
+        let id = uuid::Uuid::new_v4();
+        let raw = format!(
+            r#"{{"accounts":{{"alice":{{"kind":"claude","program":"/claude","sign_in_home":"/a","model":"haiku","effort":"high","decision_id":"{id}"}}}}}}"#
+        );
+        let parsed = parse_accounts(&raw).unwrap();
+        let setup = &parsed["alice"];
+        assert_eq!(setup.effort, Some(EffortLevel::High));
+        assert_eq!(setup.decision_id, Some(id));
     }
 
     #[test]

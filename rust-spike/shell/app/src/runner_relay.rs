@@ -74,7 +74,7 @@ pub async fn credential(
 ) -> anyhow::Result<Value> {
     anyhow::ensure!(
         matches!(choice.kind, "claude" | "opencode"),
-        "Shared agent does not support a credential relay"
+        "Agent does not support a credential relay"
     );
     // Reject imported/unopenable subscription rows before issuing any member bearer.
     let provider = choice
@@ -296,13 +296,14 @@ async fn request(
     let cx = DataContext::open(&relay.database, access)
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
-    let row = cx.db().query_opt("SELECT p.encrypted_credential,p.base_url,p.auth_method,p.provider_kind::text,p.privacy_class FROM app.ai_provider_configs p WHERE p.id=$1 AND p.status='active' AND p.purpose='assistant' AND EXISTS (SELECT 1 FROM app.users actor WHERE actor.id=app.current_actor_user_id() AND actor.status='active') AND EXISTS (SELECT 1 FROM app.ai_configured_models m WHERE m.provider_config_id=p.id AND m.provider_model_id=$2 AND m.status='active' AND 'chat'=ANY(m.capabilities))", &[&provider, &model]).await?.ok_or_else(|| anyhow::anyhow!("Provider unavailable"))?;
+    let row = cx.db().query_opt("SELECT p.encrypted_credential,p.base_url,p.auth_method,p.provider_kind::text,p.privacy_class,p.acp_agent_id FROM app.ai_provider_configs p WHERE p.id=$1 AND p.status='active' AND p.purpose='assistant' AND EXISTS (SELECT 1 FROM app.users actor WHERE actor.id=app.current_actor_user_id() AND actor.status='active') AND EXISTS (SELECT 1 FROM app.ai_configured_models m WHERE m.provider_config_id=p.id AND m.provider_model_id=$2 AND m.status='active' AND 'chat'=ANY(m.capabilities))", &[&provider, &model]).await?.ok_or_else(|| anyhow::anyhow!("Provider unavailable"))?;
     cx.commit()
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
     let auth: String = row.get(2);
     let provider_kind: String = row.get(3);
     let privacy_raw: String = row.get(4);
+    let acp_agent_id: Option<String> = row.get(5);
     anyhow::ensure!(
         (kind == "claude" && provider_kind == "anthropic" && auth == "cli")
             || (kind == "opencode" && provider_kind == "openai-compatible"),
@@ -319,7 +320,12 @@ async fn request(
         None if kind == "claude" => "https://api.anthropic.com".into(),
         None => anyhow::bail!("Endpoint unavailable"),
     };
-    let privacy = crate::module_ai::parse_privacy_class(&privacy_raw, &auth, Some(&base));
+    let privacy = crate::module_ai::parse_route_privacy_class(
+        &privacy_raw,
+        &auth,
+        acp_agent_id.as_deref(),
+        Some(&base),
+    );
     let mut url = reqwest::Url::parse(&base)?;
     anyhow::ensure!(
         moss_module_host::ai::valid_endpoint_url(&base)
@@ -548,6 +554,9 @@ mod tests {
             provider: Some(Uuid::new_v4()),
             shared: true,
             ready: true,
+            effort: None,
+            decision_id: None,
+            privacy_class: PrivacyClass::Cloud,
         };
         let result = credential(
             &Database::unconnected("postgres://unused/moss", safety_core::db::RuntimeRole::App),

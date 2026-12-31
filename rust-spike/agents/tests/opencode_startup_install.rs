@@ -99,6 +99,8 @@ async fn second_turn_ends(arrange: impl FnOnce(&Path, &Path, &Path)) {
         sign_in_home: home,
         person_home: false,
         model: None,
+        effort: None,
+        decision_id: None,
     };
     let events: EventSink = Arc::new(|_| {});
     for turn in 1..=2 {

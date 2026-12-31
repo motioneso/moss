@@ -48,6 +48,40 @@ pub struct ToolServer {
     pub env: Vec<(String, String)>,
 }
 
+/// How hard the model should work. Mirrors the router's effort levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EffortLevel {
+    Low,
+    Medium,
+    High,
+    XHigh,
+    Max,
+}
+
+impl EffortLevel {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            "xhigh" => Some(Self::XHigh),
+            "max" => Some(Self::Max),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::XHigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
+}
+
 /// Everything needed to start one agent process for one account.
 #[derive(Clone)]
 pub struct LaunchSpec {
@@ -61,6 +95,10 @@ pub struct LaunchSpec {
     pub env: Vec<(String, String)>,
     /// A model id the agent itself reported. `None` lets the driver pick the cheapest one.
     pub model: Option<String>,
+    /// Effort the router chose for this launch. `None` leaves the agent's own default.
+    pub effort: Option<EffortLevel>,
+    /// Router decision receipt linked to this launch. Holds an id only, never a prompt or key.
+    pub decision_id: Option<uuid::Uuid>,
     pub tools: Option<ToolServer>,
     pub confinement: Option<Confinement>,
 }
@@ -112,6 +150,8 @@ pub enum AgentEvent {
     Usage {
         input_tokens: Option<u64>,
         output_tokens: Option<u64>,
+        cached_input_tokens: Option<u64>,
+        reasoning_tokens: Option<u64>,
     },
     Permission {
         tool: Option<String>,
@@ -137,6 +177,8 @@ pub struct TurnOutcome {
 pub struct TurnUsage {
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
+    pub cached_input_tokens: Option<u64>,
+    pub reasoning_tokens: Option<u64>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -163,6 +205,8 @@ impl std::fmt::Debug for LaunchSpec {
             .field("program", &self.program)
             .field("cwd", &self.cwd)
             .field("model", &self.model)
+            .field("effort", &self.effort)
+            .field("decision_id", &self.decision_id)
             .finish_non_exhaustive()
     }
 }
