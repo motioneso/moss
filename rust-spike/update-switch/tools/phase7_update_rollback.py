@@ -38,10 +38,15 @@ class Rollback(Runner):
         plan = json.loads(self.plan.read_text())
         del plan['pauseAfterSnapshot']
         self.plan.write_text(json.dumps(plan))
+        # The trial reads the module list only for a server with an owner. The module loader
+        # records the owner a little after sign-up, so wait for that before stopping the server.
+        def owner_recorded():
+            try:
+                return bool(json.loads((self.instance / 'modules.json').read_text()).get('admin_user_id'))
+            except ValueError:
+                return False
+        wait_until(owner_recorded, 'the module list has an owner for the trial to read as', self.server)
         self.stop_live()
-        # Without an owner the trial has no module list to read, and that check proves nothing.
-        expect(json.loads((self.instance / 'modules.json').read_text()).get('admin_user_id'),
-               'the module list has an owner for the trial to read as')
         self.baseline = self.root / 'baseline'
         self.copy_fixture(self.instance, self.baseline)
         self.saved_cookies = copy.deepcopy(list(self.cookies))
