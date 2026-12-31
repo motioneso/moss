@@ -117,6 +117,7 @@ const userScopedCountQueries: ReadonlyArray<readonly [table: string, predicate: 
   ["app.email_messages", "owner_user_id = $1::uuid"],
   ["app.ai_provider_configs", "owner_user_id = $1::uuid"],
   ["app.ai_configured_models", "owner_user_id = $1::uuid"],
+  ["app.ai_agent_users", "user_id = $1::uuid"],
   ["app.ai_assistant_action_requests", "owner_user_id = $1::uuid"],
   ["app.chat_threads", "owner_user_id = $1::uuid"],
   ["app.chat_messages", "owner_user_id = $1::uuid"],

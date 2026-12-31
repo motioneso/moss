@@ -18,8 +18,8 @@ use async_trait::async_trait;
 use chrono::{TimeZone, Utc};
 use moss_agent_backend::fake::FakeBackend;
 use moss_agent_backend::{
-    AgentBackend, Chat, ChatKey, Machine, Message, MessageKind, Overview, OwnerId, Sender, Space,
-    SpaceId, Status, Task,
+    AgentBackend, Chat, ChatKey, CoordinatorStatus, Machine, Message, MessageKind, Overview,
+    OwnerId, Sender, Space, SpaceId, Status, Task,
 };
 use moss_chat_store::agents::{
     self, AgentSender, MessageSource, NewAgentMessage, NewAgentThread, ThreadKind,
@@ -578,6 +578,8 @@ async fn archive_excludes_agent_threads_and_adds_per_space_overview_section() {
                 coordinator: Some(ChatKey("p:gamma".into())),
                 folder: None,
                 coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
             }],
             tasks: vec![
                 Task {
@@ -585,6 +587,7 @@ async fn archive_excludes_agent_threads_and_adds_per_space_overview_section() {
                     title: "Ship memory search".into(),
                     space: SpaceId("gamma".into()),
                     status: Status::Ready,
+                    agent_running: false,
                     status_line: None,
                     progress: Some(100),
                     needs: None,
@@ -598,6 +601,7 @@ async fn archive_excludes_agent_threads_and_adds_per_space_overview_section() {
                     title: "Old task".into(),
                     space: SpaceId("gamma".into()),
                     status: Status::Done,
+                    agent_running: false,
                     status_line: None,
                     progress: Some(100),
                     needs: None,

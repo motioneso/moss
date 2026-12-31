@@ -11,6 +11,7 @@
 //! - [`payload::JobPayload`] decides what a queued job may carry.
 //! - [`module_sql`] decides which module SQL the installer will run.
 //! - [`origin`] decides which web pages may sign in.
+//! - [`devices`] records which browsers a person approved.
 //! - [`auth`], [`admin`] and [`views`] serve sign-in, account management and the first
 //!   private reads; [`http`] mounts them.
 
@@ -21,6 +22,7 @@ pub mod auth;
 pub mod companion_gate;
 pub mod db;
 pub mod device_requests;
+pub mod devices;
 pub mod diag;
 pub mod error;
 pub mod http;

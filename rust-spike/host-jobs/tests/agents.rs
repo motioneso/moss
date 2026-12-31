@@ -1,20 +1,28 @@
 //! Database proofs for P4 agent chat keeping and history import.
 //! Run with a throwaway gate database (`JARVIS_GATE_RUN=1`).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use access_context::AccessContext;
 use async_trait::async_trait;
 use moss_agent_backend::fake::FakeBackend;
 use moss_agent_backend::{
-    Chat, ChatKey, Machine, Message, MessageKind, Overview, OwnerId, Sender, Space, SpaceId,
-    Status, Task,
+    AgentBackend, ArtifactFile, Ask, AskAnswer, BackendError, Change, Chat, ChatKey,
+    CoordinatorStatus, Health, Machine, Message, MessageKind, NewTask, Overview, OwnerId, Recipe,
+    SendOptions, SendOutcome, Sender, Space, SpaceId, Status, Task, TaskChange, TaskDetail,
+    TaskEvidence,
 };
 use moss_chat_store::agents::{self, AgentSender, ImportState, NewAgentThread, ThreadKind};
 use moss_host_jobs::agents_export_file::{EXPECTED_FORMAT, EXPORT_RELATIVE_PATH};
-use moss_host_jobs::agents_import::{run_import_with, EXPORT_IMPORTED, EXPORT_NOT_READABLE};
-use moss_host_jobs::agents_keep::{keep_chat_for_thread, AgentMessageHook};
+use moss_host_jobs::agents_import::{
+    enqueue_import, run_import_with, EXPORT_IMPORTED, EXPORT_NOT_READABLE,
+};
+use moss_host_jobs::agents_keep::{
+    enqueue_keep_chat, keep_chat_for_thread, set_agents_env, AgentMessageHook, AgentsBackendPort,
+    AgentsEnv,
+};
 use moss_host_jobs::queue_specs;
 use moss_platform_jobs::{Queue, Role};
 use safety_core::db::{DataContext, Database, RuntimeRole};
@@ -328,6 +336,8 @@ async fn import_walks_overview_imports_export_and_respects_existing_notes() {
                 coordinator: Some(ChatKey("p:alpha".into())),
                 folder: Some(space_dir.path().to_path_buf()),
                 coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
             },
             Space {
                 id: SpaceId("remote-space".into()),
@@ -336,6 +346,8 @@ async fn import_walks_overview_imports_export_and_respects_existing_notes() {
                 coordinator: Some(ChatKey("p:remote-space".into())),
                 folder: None,
                 coordinator_running: false,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
             },
         ],
         tasks: vec![Task {
@@ -343,6 +355,7 @@ async fn import_walks_overview_imports_export_and_respects_existing_notes() {
             title: "First task".into(),
             space: SpaceId("alpha".into()),
             status: Status::Done,
+            agent_running: false,
             status_line: None,
             progress: Some(100),
             needs: None,
@@ -430,4 +443,332 @@ async fn import_walks_overview_imports_export_and_respects_existing_notes() {
         .read_to_string("Agents/alpha/new-decision.md")
         .unwrap()
         .contains("Use clean seams."));
+}
+
+struct StaticBackendPort(Arc<dyn AgentBackend>);
+
+#[async_trait]
+impl AgentsBackendPort for StaticBackendPort {
+    async fn backend(&self) -> Option<Arc<dyn AgentBackend>> {
+        Some(self.0.clone())
+    }
+}
+
+struct SlowChatBackend {
+    owner: OwnerId,
+    overview: Overview,
+    chat_delay: Duration,
+    fail_overview: bool,
+}
+
+#[async_trait]
+impl AgentBackend for SlowChatBackend {
+    async fn health(&self) -> Health {
+        Health::Up {
+            version: "3.1.0".into(),
+        }
+    }
+
+    async fn overview(&self, owner: &OwnerId) -> Result<Overview, BackendError> {
+        if *owner != self.owner {
+            return Err(BackendError::WrongOwner);
+        }
+        if self.fail_overview {
+            return Err(BackendError::Down);
+        }
+        Ok(self.overview.clone())
+    }
+
+    async fn chat(&self, owner: &OwnerId, _key: &ChatKey) -> Result<Chat, BackendError> {
+        if *owner != self.owner {
+            return Err(BackendError::WrongOwner);
+        }
+        tokio::time::sleep(self.chat_delay).await;
+        Err(BackendError::Down)
+    }
+
+    async fn watch(&self, _owner: &OwnerId, _keys: &[ChatKey]) -> Result<(), BackendError> {
+        Ok(())
+    }
+
+    fn changes(&self) -> tokio::sync::broadcast::Receiver<Change> {
+        tokio::sync::broadcast::channel(16).1
+    }
+
+    async fn send(
+        &self,
+        _owner: &OwnerId,
+        _key: &ChatKey,
+        _text: &str,
+    ) -> Result<(), BackendError> {
+        Ok(())
+    }
+
+    async fn accept(
+        &self,
+        _owner: &OwnerId,
+        _task: &str,
+        _comment: Option<&str>,
+    ) -> Result<(), BackendError> {
+        Ok(())
+    }
+
+    // The import path calls none of the methods below.
+
+    async fn task_show(&self, _: &OwnerId, _: &str) -> Result<TaskDetail, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn task_add(&self, _: &OwnerId, _: &SpaceId, _: NewTask) -> Result<String, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn task_mutate(&self, _: &OwnerId, _: &str, _: TaskChange) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn task_evidence(&self, _: &OwnerId, _: &str) -> Result<TaskEvidence, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn stop(&self, _: &OwnerId, _: &ChatKey) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn send_with_options(
+        &self,
+        _: &OwnerId,
+        _: &ChatKey,
+        _: &str,
+        _: SendOptions,
+    ) -> Result<SendOutcome, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn asks(&self, _: &OwnerId) -> Result<Vec<Ask>, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn answer_ask(&self, _: &OwnerId, _: &str, _: AskAnswer) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn set_autopilot(&self, _: &OwnerId, _: &SpaceId, _: bool) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn artifact_get(&self, _: &OwnerId, _: &str, _: u32) -> Result<Recipe, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn artifact_file(
+        &self,
+        _: &OwnerId,
+        _: &str,
+        _: u32,
+        _: &str,
+    ) -> Result<ArtifactFile, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn artifact_reply(
+        &self,
+        _: &OwnerId,
+        _: &str,
+        _: u32,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
+}
+
+/// Regression test for JS-801: when slow/retrying `agents.keep-chat` jobs back up the
+/// background queue, `agents.import` must still start promptly, advance counts from zero,
+/// and reach `done` instead of hanging at `running` with all zeros.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
+async fn import_advances_and_completes_under_keep_chat_backlog() {
+    let (_root, db, _worker_queue, owner) = setup().await;
+    let overview = Overview {
+        machines: vec![Machine {
+            id: "local".into(),
+            label: "Local".into(),
+            online: true,
+        }],
+        spaces: vec![
+            Space {
+                id: SpaceId("alpha".into()),
+                name: "Alpha".into(),
+                machine: "local".into(),
+                coordinator: Some(ChatKey("p:alpha".into())),
+                folder: None,
+                coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
+            },
+            Space {
+                id: SpaceId("beta".into()),
+                name: "Beta".into(),
+                machine: "local".into(),
+                coordinator: Some(ChatKey("p:beta".into())),
+                folder: None,
+                coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
+            },
+        ],
+        tasks: vec![Task {
+            reference: "AL-1".into(),
+            title: "First task".into(),
+            space: SpaceId("alpha".into()),
+            status: Status::Working,
+            agent_running: false,
+            status_line: None,
+            progress: Some(50),
+            needs: None,
+            chat: Some(ChatKey("AL-1/worker".into())),
+            updated_at: None,
+            done_at: None,
+            summary: None,
+        }],
+        artifacts: vec![],
+    };
+
+    let backend: Arc<dyn AgentBackend> = Arc::new(SlowChatBackend {
+        owner: OwnerId(owner),
+        overview,
+        chat_delay: Duration::from_millis(1500),
+        fail_overview: false,
+    });
+    set_agents_env(AgentsEnv {
+        backend: Arc::new(StaticBackendPort(backend)),
+        vaults_dir: None,
+        on_stored: None,
+    });
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let producer = moss_host_jobs::start(
+        &env("JS48_APP_URL"),
+        &env("JS48_WORKER_URL"),
+        stop.clone(),
+        None,
+        None,
+        None,
+        None,
+        Default::default(),
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+
+    // Seed a thread and enqueue a backlog of slow `agents.keep-chat` jobs ahead of import.
+    let cx = DataContext::open(&db, &AccessContext::new(owner, Uuid::new_v4()))
+        .await
+        .unwrap();
+    let tid = agents::ensure_thread(
+        cx.db(),
+        &NewAgentThread {
+            chat_key: "p:alpha",
+            space_id: "alpha",
+            task_ref: None,
+            kind: ThreadKind::Coordinator,
+            title: "Alpha coordinator",
+        },
+    )
+    .await
+    .unwrap();
+    cx.commit().await.unwrap();
+
+    for _ in 0..10 {
+        enqueue_keep_chat(&producer, owner, tid).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let cx = DataContext::open(&db, &AccessContext::new(owner, Uuid::new_v4()))
+        .await
+        .unwrap();
+    let run = agents::create_import_run(cx.db(), false).await.unwrap();
+    cx.commit().await.unwrap();
+    enqueue_import(&producer, owner, run.id).await.unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut latest = None;
+    while Instant::now() < deadline {
+        let cx = DataContext::open(&db, &AccessContext::new(owner, Uuid::new_v4()))
+            .await
+            .unwrap();
+        let current = agents::get_import_run(cx.db(), run.id)
+            .await
+            .unwrap()
+            .unwrap();
+        cx.commit().await.unwrap();
+        let done = current.state == ImportState::Done;
+        latest = Some(current);
+        if done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    stop.store(true, Ordering::Relaxed);
+
+    let final_run = latest.unwrap();
+    assert_eq!(
+        final_run.state,
+        ImportState::Done,
+        "agents.import stayed {:?} with counts {} under keep-chat backlog",
+        final_run.state,
+        final_run.counts
+    );
+    assert_eq!(final_run.counts["spaces_seen"].as_u64(), Some(2));
+    assert_eq!(final_run.counts["chats_queued"].as_u64(), Some(3));
+}
+
+/// Regression test for JS-801: when an import fails (e.g., backend unreachable), the run
+/// transitions to `failed` with a visible plain-language `counts.error` reason.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
+async fn import_failure_records_visible_error_reason() {
+    let (_root, db, _worker_queue, owner) = setup().await;
+    let backend = SlowChatBackend {
+        owner: OwnerId(owner),
+        overview: Overview {
+            machines: vec![],
+            spaces: vec![],
+            tasks: vec![],
+            artifacts: vec![],
+        },
+        chat_delay: Duration::from_millis(10),
+        fail_overview: true,
+    };
+
+    let cx = DataContext::open(&db, &AccessContext::new(owner, Uuid::new_v4()))
+        .await
+        .unwrap();
+    let run = agents::create_import_run(cx.db(), false).await.unwrap();
+    cx.commit().await.unwrap();
+
+    let _ = run_import_with(&db, None, &backend, None, None, owner, run.id)
+        .await
+        .unwrap();
+
+    let cx = DataContext::open(&db, &AccessContext::new(owner, Uuid::new_v4()))
+        .await
+        .unwrap();
+    let finished = agents::get_import_run(cx.db(), run.id)
+        .await
+        .unwrap()
+        .unwrap();
+    cx.commit().await.unwrap();
+
+    assert_eq!(finished.state, ImportState::Failed);
+    let reason = finished.counts["error"].as_str().unwrap_or("");
+    assert!(
+        !reason.is_empty(),
+        "failed import run must include a visible error reason, got counts={}",
+        finished.counts
+    );
 }

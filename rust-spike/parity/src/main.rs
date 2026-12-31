@@ -454,7 +454,10 @@ fn read_cookies(headers: &[String]) -> (Map<String, Value>, Vec<String>) {
         if !value.is_empty() {
             jar.push(format!("{name}={value}"));
         }
-        seen.insert(name.to_owned(), Value::Object(attributes));
+        // The device cookie exists only on the Rust server, so it is sent back but not compared.
+        if !name.ends_with("moss.device") {
+            seen.insert(name.to_owned(), Value::Object(attributes));
+        }
     }
     (seen, jar)
 }

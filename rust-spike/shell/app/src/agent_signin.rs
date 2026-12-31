@@ -176,7 +176,12 @@ async fn status(State(s): State<Arc<Service>>, Extension(a): Extension<AccessCon
         let can_sign_in = can_manage && installed && s.settings.cipher.is_some();
         json!({"id":agent.id,"name":agent.name,"state":if ready {"ready"} else if installed {"needs_login"} else {"not_installed"},"canManage":can_manage,"canInstall":available && can_manage,"canSignIn":can_sign_in,"canSignInAgain":ready && can_sign_in && agent.polls()})
     }).collect();
-    Json(json!({"agents":agents})).into_response()
+    let found: Vec<Value> =
+        crate::runner_config::new_agents(root, crate::runner_config::person_home().as_deref())
+            .into_iter()
+            .map(|name| json!({"name":name}))
+            .collect();
+    Json(json!({"agents":agents,"found":found})).into_response()
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -906,6 +911,7 @@ fn login_confinement(
             read,
             write,
             launcher,
+            open_local_sockets: false,
         })
     }
     #[cfg(not(target_os = "linux"))]

@@ -293,6 +293,9 @@ pub struct ApprovalView {
     /// The server will accept "approve for this turn" on this card.
     #[serde(default)]
     pub allow_for_turn: bool,
+    /// Moss cannot say what the tool does, so the answer covers this one call.
+    #[serde(default)]
+    pub once: bool,
     #[serde(default)]
     pub target: String,
     #[serde(default)]

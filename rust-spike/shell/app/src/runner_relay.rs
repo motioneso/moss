@@ -9,6 +9,8 @@ use axum::{
     routing::post,
     Router,
 };
+use moss_platform_adapters::{build_local_only_client, default_host_resolver, HostResolver};
+use moss_platform_routing::router::PrivacyClass;
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -58,6 +60,7 @@ struct Relay {
     root: PathBuf,
     address: String,
     client: reqwest::Client,
+    resolver: HostResolver,
     grants: Mutex<HashMap<Uuid, Grant>>,
     requests: Semaphore,
 }
@@ -106,6 +109,7 @@ pub async fn credential(
                     .redirect(reqwest::redirect::Policy::none())
                     .timeout(Duration::from_secs(180))
                     .build()?,
+                resolver: default_host_resolver(),
                 grants: Mutex::new(HashMap::new()),
                 requests: Semaphore::new(4),
             });
@@ -280,7 +284,7 @@ async fn request(
     let provider = grant.provider;
     let model = grant.model.as_str();
     let kind = grant.kind;
-    let choice = crate::runner_config::read_choice(&relay.database, access, Some(&relay.root))
+    let choice = crate::runner_config::preview_choice(&relay.database, access, Some(&relay.root))
         .await
         .ok_or_else(|| anyhow::anyhow!("Chat choice unavailable"))?;
     anyhow::ensure!(
@@ -292,12 +296,13 @@ async fn request(
     let cx = DataContext::open(&relay.database, access)
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
-    let row = cx.db().query_opt("SELECT p.encrypted_credential,p.base_url,p.auth_method,p.provider_kind::text FROM app.ai_provider_configs p WHERE p.id=$1 AND p.status='active' AND p.purpose='assistant' AND EXISTS (SELECT 1 FROM app.users actor WHERE actor.id=app.current_actor_user_id() AND actor.status='active') AND EXISTS (SELECT 1 FROM app.ai_configured_models m WHERE m.provider_config_id=p.id AND m.provider_model_id=$2 AND m.status='active' AND 'chat'=ANY(m.capabilities))", &[&provider, &model]).await?.ok_or_else(|| anyhow::anyhow!("Provider unavailable"))?;
+    let row = cx.db().query_opt("SELECT p.encrypted_credential,p.base_url,p.auth_method,p.provider_kind::text,p.privacy_class FROM app.ai_provider_configs p WHERE p.id=$1 AND p.status='active' AND p.purpose='assistant' AND EXISTS (SELECT 1 FROM app.users actor WHERE actor.id=app.current_actor_user_id() AND actor.status='active') AND EXISTS (SELECT 1 FROM app.ai_configured_models m WHERE m.provider_config_id=p.id AND m.provider_model_id=$2 AND m.status='active' AND 'chat'=ANY(m.capabilities))", &[&provider, &model]).await?.ok_or_else(|| anyhow::anyhow!("Provider unavailable"))?;
     cx.commit()
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
     let auth: String = row.get(2);
     let provider_kind: String = row.get(3);
+    let privacy_raw: String = row.get(4);
     anyhow::ensure!(
         (kind == "claude" && provider_kind == "anthropic" && auth == "cli")
             || (kind == "opencode" && provider_kind == "openai-compatible"),
@@ -314,6 +319,7 @@ async fn request(
         None if kind == "claude" => "https://api.anthropic.com".into(),
         None => anyhow::bail!("Endpoint unavailable"),
     };
+    let privacy = crate::module_ai::parse_privacy_class(&privacy_raw, &auth, Some(&base));
     let mut url = reqwest::Url::parse(&base)?;
     anyhow::ensure!(
         moss_module_host::ai::valid_endpoint_url(&base)
@@ -332,7 +338,40 @@ async fn request(
     if kind == "claude" {
         url.set_query(Some("beta=true"));
     }
-    transmit(&relay.client, url, key, kind, body, headers).await
+    transmit_guarded(
+        &relay.client,
+        &relay.resolver,
+        privacy,
+        url,
+        key,
+        kind,
+        body,
+        headers,
+    )
+    .await
+}
+
+pub(crate) async fn transmit_guarded(
+    client: &reqwest::Client,
+    resolver: &HostResolver,
+    privacy: PrivacyClass,
+    url: reqwest::Url,
+    key: &Secret,
+    kind: &str,
+    body: Value,
+    headers: &HeaderMap,
+) -> anyhow::Result<(String, Vec<u8>)> {
+    if privacy == PrivacyClass::LocalOnly {
+        let local_client = build_local_only_client(
+            &url,
+            Duration::from_secs(180),
+            Duration::from_secs(10),
+            resolver,
+        )
+        .map_err(|_| anyhow::anyhow!("Endpoint unavailable"))?;
+        return transmit(&local_client, url, key, kind, body, headers).await;
+    }
+    transmit(client, url, key, kind, body, headers).await
 }
 async fn transmit(
     client: &reqwest::Client,
@@ -586,6 +625,7 @@ mod tests {
             root: PathBuf::new(),
             address: String::new(),
             client: reqwest::Client::new(),
+            resolver: default_host_resolver(),
             grants: Mutex::new(grants),
             requests: Semaphore::new(1),
         });
@@ -612,5 +652,123 @@ mod tests {
         relay.grants.lock().await.get_mut(&token).unwrap().refreshed = Instant::now() - LIFETIME;
         let response = forward(State(relay), headers, uri, body).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn local_only_relay_refuses_remote_home_network_and_rebound_addresses_with_zero_bytes_sent(
+    ) {
+        use std::io::{Read, Write};
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        fn counter(bind_ip: IpAddr) -> (SocketAddr, Arc<AtomicUsize>) {
+            let listener = TcpListener::bind((bind_ip, 0)).unwrap();
+            let addr = listener.local_addr().unwrap();
+            let bytes = Arc::new(AtomicUsize::new(0));
+            let sink = bytes.clone();
+            std::thread::spawn(move || {
+                while let Ok((mut s, _)) = listener.accept() {
+                    let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
+                    let mut buf = [0_u8; 2048];
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    sink.fetch_add(n.max(1), Ordering::SeqCst);
+                    let reply = r#"{"choices":[{"message":{"content":"ok"}}]}"#;
+                    let _ = write!(
+                        s,
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                        reply.len()
+                    );
+                }
+            });
+            (addr, bytes)
+        }
+
+        let sock = UdpSocket::bind("0.0.0.0:0").unwrap();
+        sock.connect("198.51.100.1:80").unwrap();
+        let non_loopback = sock.local_addr().unwrap().ip();
+        assert!(!non_loopback.is_loopback());
+
+        let (loop_addr, loop_bytes) = counter(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let (lan_addr, lan_bytes) = counter(non_loopback);
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let key = Secret::new("relay-local-sentinel");
+        let payload = json!({"model": "local-m"});
+
+        // 1. Remote hostname mapped to loopback listener -> refused with 0 bytes sent.
+        let loop_resolver: HostResolver = Arc::new(move |_, _| Ok(vec![loop_addr]));
+        let remote_url = format!(
+            "http://remote.example:{}/v1/chat/completions",
+            loop_addr.port()
+        )
+        .parse()
+        .unwrap();
+        assert!(transmit_guarded(
+            &client,
+            &loop_resolver,
+            PrivacyClass::LocalOnly,
+            remote_url,
+            &key,
+            "opencode",
+            payload.clone(),
+            &HeaderMap::new(),
+        )
+        .await
+        .is_err());
+        assert_eq!(loop_bytes.load(Ordering::SeqCst), 0);
+
+        // 2. Home-network IP literal -> refused with 0 bytes sent.
+        let lan_url = format!("http://{lan_addr}/v1/chat/completions")
+            .parse()
+            .unwrap();
+        assert!(transmit_guarded(
+            &client,
+            &default_host_resolver(),
+            PrivacyClass::LocalOnly,
+            lan_url,
+            &key,
+            "opencode",
+            payload.clone(),
+            &HeaderMap::new(),
+        )
+        .await
+        .is_err());
+        assert_eq!(lan_bytes.load(Ordering::SeqCst), 0);
+
+        // 3. DNS rebinding (`localhost` resolving to non-loopback IP) -> refused with 0 bytes sent.
+        let rebound_resolver: HostResolver = Arc::new(move |_, _| Ok(vec![lan_addr]));
+        let rebound_url = format!("http://localhost:{}/v1/chat/completions", lan_addr.port())
+            .parse()
+            .unwrap();
+        assert!(transmit_guarded(
+            &client,
+            &rebound_resolver,
+            PrivacyClass::LocalOnly,
+            rebound_url,
+            &key,
+            "opencode",
+            payload.clone(),
+            &HeaderMap::new(),
+        )
+        .await
+        .is_err());
+        assert_eq!(lan_bytes.load(Ordering::SeqCst), 0);
+
+        // 4. Verified loopback (`localhost` resolving to `127.0.0.1`) -> succeeds.
+        let ok_url = format!("http://localhost:{}/v1/chat/completions", loop_addr.port())
+            .parse()
+            .unwrap();
+        let ok = transmit_guarded(
+            &client,
+            &loop_resolver,
+            PrivacyClass::LocalOnly,
+            ok_url,
+            &key,
+            "opencode",
+            payload,
+            &HeaderMap::new(),
+        )
+        .await;
+        assert!(ok.is_ok());
+        assert!(loop_bytes.load(Ordering::SeqCst) > 0);
     }
 }

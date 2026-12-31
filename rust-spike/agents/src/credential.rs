@@ -11,6 +11,14 @@ pub enum Credential {
 }
 
 impl Credential {
+    /// The secret itself, for scrubbing it out of what an agent says.
+    pub fn secret(&self) -> &str {
+        match self {
+            Self::Subscription { token } | Self::ClaudeRelay { token, .. } => token,
+            Self::Compatible { key, .. } => key,
+        }
+    }
+
     pub fn apply(&self, spec: &mut crate::driver::LaunchSpec) -> std::io::Result<()> {
         use crate::driver::AgentKind;
         match (self, spec.kind) {
@@ -28,7 +36,9 @@ impl Credential {
                     .push(("ANTHROPIC_BASE_URL".into(), address.clone()));
                 spec.env.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
             }
-            (Self::Compatible { key, address }, AgentKind::OpenCode) => {
+            (Self::Compatible { key, address }, AgentKind::Acp)
+                if spec.record.as_ref().is_some_and(|r| r.is_opencode()) =>
+            {
                 // Pass an environment reference in the inline configuration, following
                 // legacy acp-launch-credential.ts. The key is a separate environment value.
                 let config = serde_json::json!({"provider":{"moss":{"npm":"@ai-sdk/openai-compatible",
@@ -91,6 +101,7 @@ mod tests {
         };
         let mut spec = crate::driver::LaunchSpec {
             kind: crate::driver::AgentKind::Claude,
+            record: None,
             program: "/unused".into(),
             cwd: "/unused".into(),
             env: vec![],

@@ -5,7 +5,7 @@
 use moss_shell_contract::{
     ApprovalItem, ApprovalKind, ApprovalState, ApprovalView, CardField, ChatError, Decision,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use uuid::Uuid;
@@ -40,6 +40,8 @@ pub struct Record {
     pub state: ApprovalState,
     /// Outside content was in the chat when this card was raised.
     pub tainted: bool,
+    /// Asks about a tool Moss does not know. It stays on its own card.
+    pub once: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -432,6 +434,7 @@ fn single_view(r: &Record) -> ApprovalView {
             && r.content.is_none()
             && !r.tainted
             && r.action.as_ref().is_some_and(grantable),
+        once: r.once,
         target: r.target.clone(),
         content: r.content.clone(),
         items: Vec::new(),
@@ -444,6 +447,7 @@ fn group_key(r: &Record) -> Option<GroupKey> {
             let a = r.action.as_ref()?;
             Some((r.turn.clone(), r.kind, a.module.clone(), a.tool.clone()))
         }
+        ApprovalKind::Permission if r.once => None,
         ApprovalKind::Permission => {
             let tool = r
                 .fields
@@ -485,6 +489,7 @@ fn grouped_pending_view(group: &[&Record]) -> ApprovalView {
         fields: Vec::new(),
         danger: group.iter().any(|r| r.danger),
         allow_for_turn: false,
+        once: false,
         target,
         content: None,
         items,
@@ -572,6 +577,7 @@ fn settled_batch_view(
         fields: Vec::new(),
         danger: false,
         allow_for_turn: false,
+        once: false,
         target: String::new(),
         content: None,
         items: Vec::new(),
@@ -679,6 +685,97 @@ pub fn permission_fields(tool: &str, input: &Value) -> Vec<CardField> {
     fields
 }
 
+/// Heading and labelled values for a tool Moss does not know. The agent's name comes from its
+/// launch record. The rest came from the agent and is redacted and capped like any field.
+pub fn unknown_tool_card(
+    tool: &str,
+    title: &str,
+    input: &Value,
+    unknown: &Value,
+) -> (String, Vec<CardField>) {
+    let agent = field("Agent", unknown["agent"].as_str().unwrap_or("Your agent")).value;
+    let name = if tool == "unknown" && !title.trim().is_empty() {
+        title
+    } else {
+        tool
+    };
+    let mut fields = vec![field("Tool", name)];
+    if let Some(kind) = unknown["kind"].as_str() {
+        fields.push(field("Type", &capitalize(kind)));
+    }
+    let command = unknown["command"].as_str();
+    fields.extend(files_field(&unknown["files"]));
+    if let Some(command) = command {
+        fields.push(field("Command", command));
+    }
+    let deletes = text_of(&input["deletes"]);
+    let all_deletes_shown = whole_text(&input["deletes"]).is_some();
+    if let Some(deletes) = deletes {
+        fields.push(field("Deletes", &deletes));
+    }
+    // The person never answers without seeing the rest of what the tool was given.
+    let paths = match unknown["files"].as_array() {
+        Some(files) if !files.is_empty() => moss_agents::policy::paths_in(input),
+        _ => Vec::new(),
+    };
+    let mut rest = input.clone();
+    if let Some(object) = rest.as_object_mut() {
+        object.retain(|key, value| {
+            let listed = value.as_str().is_some_and(|v| paths.iter().any(|p| p == v));
+            let repeated = command.is_some() && whole_text(value).as_deref() == command;
+            !(listed || repeated || key == "deletes" && all_deletes_shown)
+        });
+    }
+    // Each input has its own field, so a long one cannot push another off the card.
+    match masked(&rest) {
+        Value::Null => {}
+        Value::Object(map) => fields.extend(map.into_iter().map(|(key, value)| {
+            let shown = match value {
+                Value::String(text) => text,
+                other => other.to_string(),
+            };
+            capped("Details", format!("{key}: {shown}"))
+        })),
+        other => fields.push(capped("Details", other.to_string())),
+    }
+    (
+        format!("{agent} wants to use a tool Moss doesn\u{2019}t know"),
+        fields,
+    )
+}
+
+/// The text of a value only when none of it is left out.
+fn whole_text(v: &Value) -> Option<String> {
+    match v {
+        Value::Array(items) if !items.iter().all(Value::is_string) => None,
+        _ => text_of(v),
+    }
+}
+
+/// Tool input with secrets masked value by value, because compact JSON reads as one word.
+fn masked(v: &Value) -> Value {
+    let mask = moss_agents::redact::redact_line;
+    match v {
+        Value::String(text) => Value::String(mask(text)),
+        Value::Array(items) => items.iter().map(masked).collect(),
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, value)| {
+                // A colon keeps a long plain key from reading as a token.
+                let probe = format!("{key}:");
+                let value = if mask(&probe) == probe {
+                    masked(value)
+                } else {
+                    json!("[hidden]")
+                };
+                (key.clone(), value)
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        _ => v.clone(),
+    }
+}
+
 fn text_of(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => Some(s.clone()),
@@ -691,7 +788,28 @@ fn text_of(v: &Value) -> Option<String> {
 }
 
 fn field(label: &str, value: &str) -> CardField {
-    let value = moss_agents::redact::redact_line(value);
+    capped(label, moss_agents::redact::redact_line(value))
+}
+
+/// The files a tool names. Each part of a path is masked on its own, because
+/// a whole path reads as one long token.
+fn files_field(files: &Value) -> Option<CardField> {
+    let shown: Vec<String> = files
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|file| {
+            let parts: Vec<String> = file
+                .split('/')
+                .map(moss_agents::redact::redact_line)
+                .collect();
+            parts.join("/")
+        })
+        .collect();
+    (!shown.is_empty()).then(|| capped("File", shown.join(" ")))
+}
+
+fn capped(label: &str, value: String) -> CardField {
     let value = if value.chars().count() > FIELD_CAP {
         let cut: String = value.chars().take(FIELD_CAP).collect();
         format!("{cut}…")

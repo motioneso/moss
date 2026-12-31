@@ -40,6 +40,7 @@ use std::sync::{Arc, Mutex};
 use moss_agents::builtins::BuiltinTools;
 use moss_agents::driver::*;
 use moss_agents::gateway::ToolDef;
+use moss_agents::launch::{self, LaunchRecord};
 use moss_agents::runner::*;
 use moss_agents::tool_bridge::ToolBridge;
 use serde::Deserialize;
@@ -59,6 +60,8 @@ struct Config {
 #[derive(Deserialize)]
 struct AgentConfig {
     kind: String,
+    #[serde(default)]
+    record: Option<LaunchRecord>,
     program: PathBuf,
     sign_in_home: PathBuf,
     /// Lets the agent use the person's own home as its sign-in folder. Confinement is then no
@@ -132,10 +135,22 @@ fn parse_accounts(raw: &str) -> Result<HashMap<String, AccountSetup>, String> {
                 return Err("invalid configured account id".to_string());
             }
             let kind = AgentKind::parse(&agent.kind).ok_or("account agent.kind")?;
+            // Saved entries that name OpenCode carry no record.
+            let record = match (kind, agent.record) {
+                (AgentKind::Acp, None) if agent.kind == launch::OPENCODE => {
+                    launch::built_in(launch::OPENCODE)
+                }
+                (AgentKind::Acp, Some(record)) if launch::valid_agent_id(&record.id) => {
+                    Some(record)
+                }
+                (AgentKind::Claude | AgentKind::Codex, None) => None,
+                _ => return Err("account agent.record".to_string()),
+            };
             Ok((
                 account,
                 AccountSetup {
                     kind,
+                    record,
                     program: agent.program,
                     sign_in_home: agent.sign_in_home,
                     person_home: agent.person_home,
@@ -201,12 +216,14 @@ impl Accounts {
                 fresh.get(*account).map(|new| {
                     (
                         new.kind,
+                        &new.record,
                         &new.program,
                         &new.sign_in_home,
                         new.person_home,
                         &new.model,
                     ) != (
                         old.kind,
+                        &old.record,
                         &old.program,
                         &old.sign_in_home,
                         old.person_home,
@@ -301,6 +318,15 @@ async fn main() {
             status.os, status.enforced, status.detail
         );
     }
+
+    // Settings reads this to decide whether to warn.
+    let closed = runner.closes_local_sockets();
+    moss_agents::confine::record_local_sockets(&cfg.root, closed)
+        .unwrap_or_else(|e| die(&format!("root: {e}")));
+    eprintln!(
+        "moss-runner: local sockets for agents: {}",
+        if closed { "closed" } else { "open" }
+    );
 
     let secret = moss_agents::hello::random_secret();
     let secret_path = cfg.root.join("runner.secret");

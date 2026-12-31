@@ -215,6 +215,14 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/me/sessions/{id}",
             "Sign out one other session",
         ),
+        // You / Devices (device_routes.rs). Approval is the person's own authority.
+        read("GET", "/api/me/devices", "List your approved devices"),
+        blocked("POST", "/api/me/devices/request", SelfAuthority),
+        blocked("DELETE", "/api/me/devices/request", SelfAuthority),
+        blocked("POST", "/api/me/devices/{id}/approve", SelfAuthority),
+        blocked("POST", "/api/me/devices/{id}/deny", SelfAuthority),
+        blocked("PATCH", "/api/me/devices/{id}", SelfAuthority),
+        blocked("DELETE", "/api/me/devices/{id}", SelfAuthority),
         // You / Activity, What's new and This server / Server log (activity_settings.rs)
         read(
             "GET",
@@ -669,30 +677,76 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("GET", "/briefing", InternalTransport),
         blocked("GET", "/agents", InternalTransport),
         blocked("GET", "/agents/space/{space}", InternalTransport),
+        blocked(
+            "GET",
+            "/agents/space/{space}/artifacts/{id}",
+            InternalTransport,
+        ),
         read(
             "GET",
             "/api/agents/link",
             "Check whether herdr is linked and reachable",
         ),
         blocked("POST", "/api/agents/link", SelfAuthority),
+        blocked("GET", "/api/agents/events", InternalTransport),
         read(
             "GET",
             "/api/agents/overview",
             "Read linked agent spaces, machines and tasks",
         ),
         blocked("PUT", "/api/agents/spaces/{id}", SelfAuthority),
+        blocked("POST", "/api/agents/spaces/{id}/tasks", SelfAuthority),
         read_outside(
             "GET",
             "/api/agents/chats/{key}",
             "Read an agent chat thread",
         ),
         blocked("POST", "/api/agents/chats/{key}/send", SelfAuthority),
+        blocked("POST", "/api/agents/chats/{key}/stop", SelfAuthority),
+        blocked("POST", "/api/agents/tasks/{task_ref}/change", SelfAuthority),
+        blocked("PUT", "/api/agents/spaces/{id}/autopilot", SelfAuthority),
+        read_outside(
+            "GET",
+            "/api/agents/tasks/{task_ref}",
+            "Read an agent task's brief, hold state and notes",
+        ),
         blocked("POST", "/api/agents/tasks/{task_ref}/accept", SelfAuthority),
+        blocked(
+            "POST",
+            "/api/agents/tasks/{task_ref}/send-back",
+            SelfAuthority,
+        ),
+        read_outside(
+            "GET",
+            "/api/agents/tasks/{task_ref}/evidence",
+            "Read an agent task's result summary and which artifact is its proof",
+        ),
+        read_outside(
+            "GET",
+            "/api/agents/artifacts/{id}/versions/{v}",
+            "Read an agent artifact or proof",
+        ),
+        blocked(
+            "GET",
+            "/api/agents/artifacts/{id}/versions/{v}/files/{name}",
+            InternalTransport,
+        ),
+        blocked(
+            "POST",
+            "/api/agents/artifacts/{id}/versions/{v}/reply",
+            SelfAuthority,
+        ),
         read(
             "GET",
             "/api/agents/threads/{id}/messages",
             "Read stored messages of an agent chat thread",
         ),
+        read_outside(
+            "GET",
+            "/api/agents/asks",
+            "List what agents are waiting to have answered",
+        ),
+        blocked("POST", "/api/agents/asks/{id}/answer", SelfAuthority),
         read(
             "GET",
             "/api/agents/import",
@@ -906,6 +960,11 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "DELETE",
             "/api/admin/devices/{id}",
             "Remove any linked device",
+        ),
+        admin_read(
+            "GET",
+            "/api/admin/approved-devices",
+            "List everyone's approved devices",
         ),
         // Authentication & /api/me (safety-core/src/auth.rs & views.rs)
         blocked("POST", "/api/auth/sign-up/email", AuthSession),

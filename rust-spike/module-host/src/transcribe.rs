@@ -6,7 +6,9 @@ use crate::runtime::{CallScope, Request};
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use moss_platform_adapters::{build_local_only_client, resolve_loopback_addrs, HostResolver};
 use moss_platform_contracts::Actor;
+use moss_platform_routing::router::PrivacyClass;
 use safety_core::secret::Secret;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -28,17 +30,25 @@ pub struct TranscriptionRoute {
     pub model: String,
     pub provider: String,
     pub credential: Secret,
+    pub privacy_class: PrivacyClass,
+    pub resolver: HostResolver,
 }
 impl TranscriptionRoute {
-    /// Hash over the endpoint, the model, the provider and a hash of the credential. Equal digests
-    /// mean the same endpoint, model and provider with the same key.
+    /// Hash over the endpoint, the model, the provider, the privacy class, and a hash of the
+    /// credential. Equal digests mean the same endpoint, model, provider, privacy bound, and key.
     pub fn digest(&self) -> String {
         let key = Sha256::digest(self.credential.expose_secret().as_bytes());
+        let privacy_tag: &[u8] = match self.privacy_class {
+            PrivacyClass::LocalOnly => b"local_only",
+            PrivacyClass::Enclave => b"enclave",
+            PrivacyClass::Cloud => b"cloud",
+        };
         let mut hash = Sha256::new();
         for part in [
             self.base.as_str().as_bytes(),
             self.model.as_bytes(),
             self.provider.as_bytes(),
+            privacy_tag,
             &key,
         ] {
             hash.update((part.len() as u64).to_be_bytes());
@@ -248,18 +258,31 @@ async fn send(
     input: &Input,
     budget: Duration,
 ) -> Result<Vec<Value>, Failure> {
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(budget)
-        .build()
-        .map_err(|_| Failure(Reason::ProviderNetwork, Stage::Dispatch))?;
     let address = format!(
         "{}/v1/audio/transcriptions",
         route.base.as_str().trim_end_matches('/')
     );
+    let target_url: url::Url = address
+        .parse()
+        .map_err(|_| Failure(Reason::ConfigurationUnavailable, Stage::Dispatch))?;
+    let client = if route.privacy_class == PrivacyClass::LocalOnly {
+        build_local_only_client(
+            &target_url,
+            budget,
+            Duration::from_secs(10),
+            &route.resolver,
+        )
+        .map_err(|_| Failure(Reason::ConfigurationUnavailable, Stage::Dispatch))?
+    } else {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(budget)
+            .build()
+            .map_err(|_| Failure(Reason::ProviderNetwork, Stage::Dispatch))?
+    };
     let boundary = format!("moss-{}", uuid::Uuid::new_v4().simple());
     let mut response = client
-        .post(address)
+        .post(target_url)
         .bearer_auth(route.credential.expose_secret())
         .header(
             "content-type",
@@ -387,7 +410,12 @@ pub fn handle(
                 match tokio::time::timeout(scope.remaining().min(DEADLINE), store.route(actor))
                     .await
                 {
-                    Ok(Ok(route)) if valid_endpoint_url(route.base.as_str()) => {
+                    Ok(Ok(route))
+                        if valid_endpoint_url(route.base.as_str())
+                            && (route.privacy_class != PrivacyClass::LocalOnly
+                                || resolve_loopback_addrs(&route.base, &route.resolver)
+                                    .is_ok()) =>
+                    {
                         json!({"available":true,"route":route.digest(),"model":route.model})
                     }
                     _ => json!({"available":false}),
