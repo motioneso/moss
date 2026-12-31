@@ -4,7 +4,7 @@
 Under an isolated scratch HOME the real herdr-task refuses to call hc (to protect the real
 window), and its hc calls would point at the real service anyway. This wrapper keeps the
 scratch task store true for the actions the scratch herdr service and scratch agents use:
-start, resume, ready, accept, comment, reject. Its hc calls (hc run) use the scratch env it
+start, resume, ready, accept, comment, reject, hold, unhold. Its hc calls (hc run) use the scratch env it
 is given. Every other read-only command is delegated to the real herdr-task with --snapshot
 when needed so it never asks hc.
 """
@@ -79,6 +79,9 @@ def positional():
     i = 1
     while i < len(args):
         a = args[i]
+        if a == "--":
+            out.extend(args[i + 1:])
+            break
         if a.startswith("--"):
             if "=" not in a and a not in ("--now", "--here", "--worktree", "--json", "--bg"):
                 i += 1
@@ -152,7 +155,7 @@ elif verb in ("ready", "accept", "comment", "reject", "done"):
     if not t:
         # a task's own agent may say ready with no id and the env var set under another name
         path, data, t = find(ref=ref)
-    if not t:
+    if not t and not ref:
         for p in stores():
             try:
                 d = load(p)
@@ -189,6 +192,19 @@ elif verb in ("ready", "accept", "comment", "reject", "done"):
     save(path, data)
     print(json.dumps({"ok": True, "ref": ref_of(data, t), "state": t.get("state")}))
 
+elif verb in ("hold", "unhold"):
+    pos = positional()
+    path, data, t = find(ref=pos[0] if pos else None)
+    if not t:
+        print(json.dumps({"error": "task not found"}))
+        sys.exit(1)
+    if verb == "hold":
+        t["on_hold"] = now()
+    else:
+        t.pop("on_hold", None)
+    save(path, data)
+    print(json.dumps({"ok": True, "ref": ref_of(data, t), "state": t.get("state")}))
+
 elif verb == "list" and "--json" in args:
     folder = flag("--folder") or os.getcwd()
     tasks = []
@@ -208,6 +224,7 @@ elif verb == "list" and "--json" in args:
     print(json.dumps({"folder": folder, "tasks": tasks}))
 
 else:
-    if verb == "show" and "--evidence" in args and "--snapshot" not in args:
-        args.append("--snapshot")
+    if verb == "show" and "--snapshot" not in args:
+        cut = args.index("--") if "--" in args else len(args)
+        args.insert(cut, "--snapshot")
     os.execv(REAL, ["herdr-task"] + args)
