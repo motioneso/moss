@@ -11,7 +11,7 @@
 //! off, because a user-defined one with allow rules would run without asking.
 //!
 //! Settings can still get round this. OpenCode 1 lets a `build` rule written with wildcards or
-//! in another key order win. OpenCode 2 honours an "always allow" saved for the folder, though
+//! in another key order win. OpenCode 2 honours an "always allow" saved for the project, though
 //! Moss only ever answers "allow once". Tool servers, plugins and custom tools a person added to
 //! OpenCode, and settings pushed by a machine or organisation, are not covered or tested.
 
