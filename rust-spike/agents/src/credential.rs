@@ -41,12 +41,14 @@ impl Credential {
             {
                 // Pass an environment reference in the inline configuration, following
                 // legacy acp-launch-credential.ts. The key is a separate environment value.
-                let config = serde_json::json!({"provider":{"moss":{"npm":"@ai-sdk/openai-compatible",
+                // Merge into the launch config so the ask rules Moss set stay in place.
+                let provider = serde_json::json!({"moss":{"npm":"@ai-sdk/openai-compatible",
                     "name":"Moss", "options":{"baseURL":format!("{}/v1", address.trim_end_matches('/').trim_end_matches("/v1")),
-                    "apiKey":"{env:MOSS_AI_KEY}"}, "models":{spec.model.as_deref().unwrap_or_default():{}}}}});
+                    "apiKey":"{env:MOSS_AI_KEY}"}, "models":{spec.model.as_deref().unwrap_or_default():{}}}});
+                crate::opencode_config::update(&mut spec.env, |config| {
+                    config["provider"] = provider;
+                });
                 spec.env.push(("MOSS_AI_KEY".into(), key.clone()));
-                spec.env
-                    .push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
                 spec.env
                     .push(("OPENCODE_DISABLE_MODELS_FETCH".into(), "true".into()));
                 if let Some(model) = &mut spec.model {

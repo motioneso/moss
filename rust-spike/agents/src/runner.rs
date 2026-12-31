@@ -518,6 +518,9 @@ impl Runner {
                 // Without this OpenCode loads, and installs into, every `.opencode` folder from the
                 // work folder up to the disk root.
                 env.push(("OPENCODE_DISABLE_PROJECT_CONFIG".into(), "true".into()));
+                // Every OpenCode launch, signed in by CLI or by Moss's provider config, asks
+                // before it runs shell commands, changes files or uses the web.
+                crate::opencode_config::ensure_permission_ask(&mut env);
             }
             // Claude is kept to Moss's settings by its launch flags. A new agent's settings live
             // in its own home.
@@ -673,6 +676,7 @@ impl Runner {
             slot.clone(),
             agent,
             moss_names,
+            setup.record.as_ref().is_some_and(LaunchRecord::is_opencode),
         );
         let session = AgentSession::start(&spec, approve).await?;
         if let (Some(record), Some(answer)) = (&setup.record, session.initialize()) {
@@ -885,6 +889,7 @@ fn approver(
     slot: Slot,
     agent: String,
     untested: Option<MossNames>,
+    opencode: bool,
 ) -> Approver {
     Arc::new(move |ask: PermissionAsk| {
         let request = policy::Request {
@@ -926,12 +931,17 @@ fn approver(
         let person = slot.lock().unwrap().clone();
 
         // A reported delete asks even where the table allows the change. Moss's own tools
-        // raise their own card.
+        // raise their own card. OpenCode file changes ask too: Moss told OpenCode to ask before
+        // changing a file, so allowing it here would turn that ask into a silent change.
         let delete_only = ask.deletes && decision == policy::Decision::Allow && !is_moss;
+        let opencode_change = opencode
+            && !is_moss
+            && family == Some(policy::Family::Write)
+            && decision == policy::Decision::Allow;
 
         Box::pin(async move {
             match decision {
-                policy::Decision::Allow if !delete_only => Answer::Allow,
+                policy::Decision::Allow if !delete_only && !opencode_change => Answer::Allow,
                 policy::Decision::Deny { .. } => Answer::Deny,
                 policy::Decision::Allow | policy::Decision::Ask => match person {
                     Some(person) => person(ApprovalCard {
@@ -1291,6 +1301,7 @@ mod tests {
                 asked,
                 "goose".into(),
                 names,
+                false,
             );
             let ask = PermissionAsk {
                 tool_name: Some("Read".into()),
@@ -1316,6 +1327,7 @@ mod tests {
             asked,
             "Claude".into(),
             None,
+            false,
         );
         let ask = PermissionAsk {
             tool_name: Some("Read".into()),
@@ -1324,6 +1336,31 @@ mod tests {
             raw_input: serde_json::json!({"file_path": "/home/p/.codex/auth.json"}),
             paths: vec!["/home/p/.codex/auth.json".into()],
             kind: None,
+            deletes: false,
+        };
+        assert_eq!(approve(ask).await, Answer::Deny);
+    }
+
+    #[tokio::test]
+    async fn an_opencode_file_change_inside_the_work_folder_asks_the_person() {
+        let asked: Slot = Arc::new(Mutex::new(Some(Arc::new(|_| {
+            Box::pin(async { Ok(Answer::Deny) }) as ApprovalFuture
+        }))));
+        let approve = approver(
+            "/srv/work".into(),
+            "/home/p".into(),
+            asked,
+            "OpenCode".into(),
+            None,
+            true,
+        );
+        let ask = PermissionAsk {
+            tool_name: Some("write".into()),
+            tool_call_id: "t1".into(),
+            title: "Write a file".into(),
+            raw_input: serde_json::json!({"path": "/srv/work/a.txt", "content": "x"}),
+            paths: vec!["/srv/work/a.txt".into()],
+            kind: Some("edit".into()),
             deletes: false,
         };
         assert_eq!(approve(ask).await, Answer::Deny);
