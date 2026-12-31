@@ -506,6 +506,24 @@ struct Assembled {
     platform: Arc<safety_core::http::Platform>,
 }
 
+/// Module settings no longer hold their secrets after key custody.
+fn use_module_secrets(config: &Config) {
+    if let Ok(secrets) = config.module_secrets() {
+        modules::set_module_secrets(modules::ModuleSecrets {
+            connector_key: secrets.connector_key,
+            ai_key: secrets.ai_key,
+            ai_key_id: secrets.ai_key_id,
+            ai_keys_retired: secrets.ai_keys_retired,
+            connector_key_id: secrets.connector_key_id,
+            connector_keys_retired: secrets.connector_keys_retired,
+            producer_url: secrets.producer_url,
+            migrations_url: secrets.migrations_url,
+            worker_url: secrets.worker_url,
+            embeddings_api_key: secrets.embeddings_api_key,
+        });
+    }
+}
+
 /// Builds the server. An updater's trial passes its own settings, which point at the fenced
 /// copy, and gets the same app with nothing running in the background.
 async fn assemble(
@@ -552,21 +570,7 @@ async fn assemble(
         Some(copy) => config.platform_at(|address| copy.url(address)).await?,
         None => config.platform().await?,
     };
-    // Module settings no longer hold their secrets after key custody.
-    if let Ok(secrets) = config.module_secrets() {
-        modules::set_module_secrets(modules::ModuleSecrets {
-            connector_key: secrets.connector_key,
-            ai_key: secrets.ai_key,
-            ai_key_id: secrets.ai_key_id,
-            ai_keys_retired: secrets.ai_keys_retired,
-            connector_key_id: secrets.connector_key_id,
-            connector_keys_retired: secrets.connector_keys_retired,
-            producer_url: secrets.producer_url,
-            migrations_url: secrets.migrations_url,
-            worker_url: secrets.worker_url,
-            embeddings_api_key: secrets.embeddings_api_key,
-        });
-    }
+    use_module_secrets(&config);
     let acceptor = tls::acceptor(&config.certificate, &config.private_key)?;
     // Sharing off binds loopback only. The switch rebinds when the owner changes it.
     let listen = if trying {

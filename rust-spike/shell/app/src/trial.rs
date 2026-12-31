@@ -25,6 +25,8 @@ const PASSED: &str = "moss-trial passed";
 
 /// The updater stops a slow trial itself. This ends a trial whose updater has died.
 const BACKSTOP: Duration = Duration::from_secs(120);
+/// The same for the module build, which the updater allows 30 minutes.
+const BUILD_BACKSTOP: Duration = Duration::from_secs(31 * 60);
 
 const READ_ONLY: &str = "options=-c%20default_transaction_read_only%3Don";
 
@@ -48,6 +50,16 @@ impl DataCopy {
         }
     }
 
+    /// Where compiled module code may be written: beside the module data when the copy holds
+    /// it, and at the top of the copy otherwise.
+    fn cache_home<'a>(&'a self, data: &'a Path) -> &'a Path {
+        if data.starts_with(&self.folder) {
+            data
+        } else {
+            &self.folder
+        }
+    }
+
     /// Keeps the role and password, points at the copy's database and asks for a read-only
     /// connection. An address without a login comes back empty, so it cannot connect.
     pub(crate) fn url(&self, url: &str) -> String {
@@ -65,7 +77,7 @@ pub(crate) fn data_copy() -> Option<&'static DataCopy> {
     COPY.get()
 }
 
-/// Runs `moss-server trial --instance <copy>` and returns the exit code.
+/// Runs `moss-server trial --instance <copy> [--build-modules]` and returns the exit code.
 pub(crate) fn command(args: &[String]) -> i32 {
     match run(args) {
         Ok(()) => {
@@ -90,18 +102,18 @@ fn require_fenced(install: &Path, folder: &Path) -> Result<(), &'static str> {
 }
 
 fn run(args: &[String]) -> Result<(), &'static str> {
-    let [flag, folder] = args else {
-        return Err("usage");
+    let (folder, building) = match args {
+        [flag, folder] if flag == "--instance" => (folder, false),
+        [flag, folder, step] if flag == "--instance" && step == "--build-modules" => (folder, true),
+        _ => return Err("usage"),
     };
-    if flag != "--instance" {
-        return Err("usage");
-    }
     let folder = std::path::absolute(folder).map_err(|_| "usage")?;
     let executable = std::env::current_exe().map_err(|_| "install")?;
     let install = executable.parent().ok_or("install")?.to_path_buf();
     require_fenced(&install, &folder)?;
-    std::thread::spawn(|| {
-        std::thread::sleep(BACKSTOP);
+    let backstop = if building { BUILD_BACKSTOP } else { BACKSTOP };
+    std::thread::spawn(move || {
+        std::thread::sleep(backstop);
         std::process::exit(1);
     });
 
@@ -124,6 +136,20 @@ fn run(args: &[String]) -> Result<(), &'static str> {
     check_schema(&install, &layout, &endpoint)?;
 
     let modules = Some(folder.join("modules.json")).filter(|path| path.is_file());
+    let runtime = tokio::runtime::Runtime::new().map_err(|_| "start")?;
+    // Compiling every module can outlast the trial's limit after an engine change, so the
+    // updater has it done first. The trial then loads the compiled code.
+    if building {
+        pause("modules-building")?;
+        return runtime.block_on(async {
+            let platform = config
+                .platform_at(|address| copy.url(address))
+                .await
+                .map_err(|_| "start")?;
+            crate::use_module_secrets(&config);
+            check_modules(&platform, modules.as_deref()).await
+        });
+    }
     let args = crate::Args {
         network,
         instance: Some(folder.clone()),
@@ -138,7 +164,6 @@ fn run(args: &[String]) -> Result<(), &'static str> {
         .local_origin()
         .map(|origin| origin.trim_start_matches("https://").to_owned())
         .ok_or("configuration")?;
-    let runtime = tokio::runtime::Runtime::new().map_err(|_| "start")?;
     let stop = Arc::new(AtomicBool::new(false));
     let assembled = runtime
         .block_on(crate::assemble(&args, modules.clone(), stop, Some(config)))
@@ -150,7 +175,9 @@ fn run(args: &[String]) -> Result<(), &'static str> {
         check_pages(assembled, &args.web, &authority).await
     })?;
     check_runner(&install)?;
-    pause()?;
+    pause("trial-running")?;
+    // Compiled code for module data outside the copy was only for this trial.
+    let _ = std::fs::remove_dir_all(folder.join("compiled-code"));
     Ok(())
 }
 
@@ -273,7 +300,10 @@ async fn check_modules(platform: &Platform, modules: Option<&Path>) -> Result<()
             .map_err(|_| "modules")?;
         let version = "0.1.0".parse().map_err(|_| "modules")?;
         // The copy carries the live server's compiled code, so unchanged modules load quickly.
-        let cache = crate::modules::compiled_cache(&settings.data, &settings.connector_key);
+        // Module data kept outside the server folder is live, so its cache goes in the copy.
+        let cache = data_copy().and_then(|copy| {
+            crate::modules::compiled_cache(copy.cache_home(&settings.data), &settings.connector_key)
+        });
         moss_module_host::store::check_installed(&settings.data, &state, &version, cache)
             .map_err(|_| "modules")
     })
@@ -345,13 +375,13 @@ fn local_references(page: &str) -> impl Iterator<Item = &str> {
         })
 }
 
-/// An install that ships the chat runner must be able to start it. With no arguments it prints
-/// its usage line and exits, so nothing is served.
 /// Started by path, as the service starts it. `moss-run` does not accept the runner's name.
 fn runner_command(install: &Path) -> std::process::Command {
     moss_launcher::runtime::quiet_command(install.join(program_name("moss-runner")))
 }
 
+/// An install that ships the chat runner must be able to start it. With no arguments it prints
+/// its usage line and exits, so nothing is served.
 fn check_runner(install: &Path) -> Result<(), &'static str> {
     if !install.join(program_name("moss-runner")).is_file() {
         return Ok(());
@@ -366,13 +396,13 @@ fn check_runner(install: &Path) -> Result<(), &'static str> {
         .ok_or("runner")
 }
 
-/// A barrier only. CI holds a trial here to inspect it, or to let the updater's limit expire.
-fn pause() -> Result<(), &'static str> {
-    if std::env::var("MOSS_UPDATE_PAUSE_STEP").as_deref() == Ok("trial-running") {
+/// A barrier only. CI holds a start here to inspect it, or to let the updater's limit expire.
+fn pause(step: &str) -> Result<(), &'static str> {
+    if std::env::var("MOSS_UPDATE_PAUSE_STEP").as_deref() == Ok(step) {
         if let Some(marker) = std::env::var_os("MOSS_UPDATE_PAUSE_FILE") {
             moss_backup::test_pause(
                 Path::new(&marker),
-                &serde_json::json!({"step":"trial-running","pid":std::process::id()}).to_string(),
+                &serde_json::json!({"step":step,"pid":std::process::id()}).to_string(),
             )
             .map_err(|_| "pause")?;
         }
@@ -401,6 +431,13 @@ mod tests {
         assert_eq!(
             copy().path(Path::new("/elsewhere")),
             Path::new("/elsewhere")
+        );
+        let copy = copy();
+        let inside = copy.path(Path::new("/moss/instance/modules"));
+        assert_eq!(copy.cache_home(&inside), inside);
+        assert_eq!(
+            copy.cache_home(Path::new("/elsewhere")),
+            Path::new("/moss/work/instance")
         );
     }
 

@@ -47,6 +47,7 @@ def build():
     env.setdefault('CARGO_BUILD_JOBS', '1')
     for manifest, packages in [('rust-spike/Cargo.toml', ['-p', 'bundled-db', '-p', 'moss-backup', '-p', 'keystore', '--bins']),
                                 ('rust-spike/shell/Cargo.toml', ['-p', 'moss-launcher', '-p', 'moss-server', '--bins', '--examples']),
+                                ('rust-spike/module-host/Cargo.toml', ['--example', 'signed_registry']),
                                 ('rust-spike/app-update/Cargo.toml', ['--bin', 'moss-app-update']),
                                 ('rust-spike/update-switch/Cargo.toml', ['--bins'])]:
         argv = ['cargo', '+1.95.0', 'build', '--locked', '--manifest-path', str(REPO / manifest), *packages]

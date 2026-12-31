@@ -46,10 +46,28 @@ class Rollback(Runner):
             except ValueError:
                 return False
         wait_until(owner_recorded, 'the module list has an owner for the trial to read as', self.server)
+        self.install_module()
         self.stop_live()
         self.baseline = self.root / 'baseline'
         self.copy_fixture(self.instance, self.baseline)
         self.saved_cookies = copy.deepcopy(list(self.cookies))
+
+    def module_data(self):
+        return Path(json.loads((self.instance / 'modules.json').read_text())['data'])
+
+    def install_module(self):
+        # Every trial in this proof then reads a module list and loads a module.
+        registry = self.root / 'registry'
+        signer = self.args.bin / 'examples' / ('signed_registry' + EXE)
+        key = subprocess.check_output([signer, registry], text=True).strip()
+        programs = self.programs / 'versions/7.0.0'
+        # The server hands its installer the same one-run login. It is never printed or filed.
+        urls = subprocess.check_output([programs / ('moss-db' + EXE), 'credentials', '--module-install',
+                                        '--root', self.instance / 'database'])
+        command([programs / ('moss-server' + EXE), 'install-module', '--instance', self.instance,
+                 '--registry-id', 'sample-registry', '--registry-folder', registry, '--root-key', key,
+                 '--first-party-key', key, '--approve', 'sample.counter'],
+                env=dict(os.environ, MOSS_INSTALL_DATABASE_URL=json.loads(urls)['install_url']))
 
     def copy_fixture(self, source, target):
         if os.name == 'nt':
@@ -247,6 +265,36 @@ class Rollback(Runner):
         expect('the trial start failed: app_files' in Path(self.updater.moss_log).read_text(),
                'the refusal names the missing app files')
 
+    def trial_broken_module(self):
+        self.reset()
+        data = self.module_data()
+        # Damage the module only after the running server has loaded it.
+        wait_until(lambda: any((data / 'compiled-code').glob('*')), 'N loaded the module', self.server)
+        for blob in (data / 'modules/blobs/sha256').iterdir():
+            blob.write_bytes(b'damaged')
+        updater = self.apply_update()
+        wait_until(lambda: updater.poll() is not None or self.selected() == '7.1.0',
+                   'the damaged module is decided', seconds=900)
+        expect(self.selected() == '7.0.0', 'a module the new version cannot load keeps the old version')
+        expect(updater.wait(timeout=600) == 1, 'the update with a damaged module is refused')
+        steps = self.refused_steps()
+        expect('trial-intent' not in steps, 'a damaged module is refused before the timed start')
+        expect('checked' in steps and 'program-selected' not in steps and 'rolled-back' in steps,
+               'the module build stops the update before the switch')
+        expect('the trial start failed: modules' in Path(self.updater.moss_log).read_text(),
+               'the refusal names the modules')
+        self.restart('7.0.0')
+
+    def trial_slow_build(self):
+        self.reset()
+        self.begin('modules-building')
+        time.sleep(75)
+        expect(self.updater.poll() is None and self.records()[-1]['step'] == 'checked',
+               'a slow module build is not cut off at 60 seconds')
+        self.pause.unlink()
+        expect(self.updater.wait(timeout=600) == 0 and self.selected() == '7.1.0',
+               'the update goes on after a slow module build')
+
     def trial_hang(self):
         self.reset()
         self.begin('trial-running')
@@ -433,6 +481,10 @@ class Rollback(Runner):
             self.trial_broken_build()
         if self.args.case in ['all', 'trial', 'trial-pages']:
             self.trial_missing_page_file()
+        if self.args.case in ['all', 'trial', 'trial-modules']:
+            self.trial_broken_module()
+        if self.args.case in ['all', 'trial', 'trial-slow-build']:
+            self.trial_slow_build()
         if self.args.case in ['all', 'trial', 'trial-hang']:
             self.trial_hang()
         if self.args.case in ['all', 'trial', 'trial-safety']:
@@ -489,7 +541,7 @@ def main():
     parser.add_argument('--peer-port', type=int, default=5198)
     parser.add_argument('--feed-port', type=int, default=5197)
     parser.add_argument('--action-port', type=int, default=5199)
-    parser.add_argument('--case', choices=['all', 'migration', 'trial', 'trial-broken', 'trial-pages', 'trial-hang', 'trial-safety', 'trial-quiet', 'kills', 'resume', 'accepted-write', 'recovery', 'outbound', 'cohort'], default='all')
+    parser.add_argument('--case', choices=['all', 'migration', 'trial', 'trial-broken', 'trial-pages', 'trial-modules', 'trial-slow-build', 'trial-hang', 'trial-safety', 'trial-quiet', 'kills', 'resume', 'accepted-write', 'recovery', 'outbound', 'cohort'], default='all')
     parser.add_argument('--resume-deadline', type=int, default=900)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()

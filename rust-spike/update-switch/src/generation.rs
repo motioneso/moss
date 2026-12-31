@@ -4,6 +4,8 @@ use anyhow::bail;
 use std::io::Read;
 
 const TRIAL_LIMIT: Duration = Duration::from_secs(60);
+/// An engine change rebuilds every module. This only stops a build that is stuck.
+const BUILD_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// The line `moss-server trial` prints when every check holds.
 const TRIAL_PASSED: &str = "moss-trial passed";
 pub struct Generation {
@@ -106,8 +108,9 @@ impl Generation {
             ],
         )?;
         self.record(journal, "checked")?;
+        trial(next, &self.staged, &["--build-modules"], BUILD_LIMIT)?;
         self.record(journal, "trial-intent")?;
-        trial(next, &self.staged)?;
+        trial(next, &self.staged, &[], TRIAL_LIMIT)?;
         self.record(journal, "trial-passed")?;
         self.record(journal, "staged-database-stop-intent")?;
         moss_launcher::database::stop_database(next, &self.staged)
@@ -130,15 +133,16 @@ impl Drop for Generation {
 }
 
 /// Starts the new server once against the migrated copy. It must report success in time.
-fn trial(next: &Path, staged: &Path) -> Result<()> {
+fn trial(next: &Path, staged: &Path, step: &[&str], limit: Duration) -> Result<()> {
     let mut child = moss_launcher::runtime::command(next, "moss-server")
         .args(["trial", "--instance"])
         .arg(staged)
+        .args(step)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let deadline = Instant::now() + TRIAL_LIMIT;
+    let deadline = Instant::now() + limit;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
