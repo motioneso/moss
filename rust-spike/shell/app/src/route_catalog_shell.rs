@@ -215,6 +215,14 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/me/sessions/{id}",
             "Sign out one other session",
         ),
+        // You / Devices (device_routes.rs). Approval is the person's own authority.
+        read("GET", "/api/me/devices", "List your approved devices"),
+        blocked("POST", "/api/me/devices/request", SelfAuthority),
+        blocked("DELETE", "/api/me/devices/request", SelfAuthority),
+        blocked("POST", "/api/me/devices/{id}/approve", SelfAuthority),
+        blocked("POST", "/api/me/devices/{id}/deny", SelfAuthority),
+        blocked("PATCH", "/api/me/devices/{id}", SelfAuthority),
+        blocked("DELETE", "/api/me/devices/{id}", SelfAuthority),
         // You / Activity, What's new and This server / Server log (activity_settings.rs)
         read(
             "GET",
@@ -952,6 +960,11 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "DELETE",
             "/api/admin/devices/{id}",
             "Remove any linked device",
+        ),
+        admin_read(
+            "GET",
+            "/api/admin/approved-devices",
+            "List everyone's approved devices",
         ),
         // Authentication & /api/me (safety-core/src/auth.rs & views.rs)
         blocked("POST", "/api/auth/sign-up/email", AuthSession),

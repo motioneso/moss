@@ -51,6 +51,7 @@ mod chat_provenance;
 mod chat_replay;
 mod chat_saved;
 mod data_export;
+mod device_routes;
 #[cfg(test)]
 mod f116_security_tests;
 mod push;
@@ -597,6 +598,13 @@ fn main() {
         }
         return;
     }
+    if std::env::args().nth(1).as_deref() == Some("devices") {
+        if let Err(error) = device_routes::run_cli(std::env::args().skip(2).collect()) {
+            eprintln!("moss-server devices: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
@@ -777,6 +785,7 @@ fn main() {
         let private = private.merge(assistant_settings::routes(platform.app.clone()));
         let private = private.merge(safety_core::admin::routes().with_state(platform.clone()));
         let private = private.merge(admin_devices::routes(platform.clone()));
+        let private = private.merge(device_routes::routes(platform.clone()));
         // Embedding settings are served by the host itself, so the credential never reaches a
         // module's guest code.
         let private = match modules_path
