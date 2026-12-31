@@ -67,8 +67,9 @@ struct Relay {
 static RELAY: OnceCell<Arc<Relay>> = OnceCell::const_new();
 
 /// The longest one relayed reply may take. A model on this computer can spend minutes
-/// loading before its first answer.
-const CALL_LIMIT: Duration = Duration::from_secs(600);
+/// loading before its first answer. It stays under the agent's ten minute quiet limit and
+/// OpenCode's header timeout, so the relay is the one that reports a reply as too slow.
+const CALL_LIMIT: Duration = Duration::from_secs(540);
 
 /// One entry per model call now waiting at the relay, by account. The agent says nothing until
 /// the whole reply arrives, so the turn must not count that silence as a stall.

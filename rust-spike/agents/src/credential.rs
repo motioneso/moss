@@ -113,9 +113,14 @@ impl Credential {
                 }
                 // Pass an environment reference in the inline configuration, following
                 // legacy acp-launch-credential.ts. The key is a separate environment value.
-                let config = serde_json::json!({"provider":{"moss":{"npm":"@ai-sdk/openai-compatible",
+                let mut config = serde_json::json!({"provider":{"moss":{"npm":"@ai-sdk/openai-compatible",
                     "name":"Moss", "options":{"baseURL":format!("{}/v1", address.trim_end_matches('/').trim_end_matches("/v1")),
                     "apiKey":"{env:MOSS_AI_KEY}"}, "models":{spec.model.as_deref().unwrap_or_default():{}}}}});
+                if relayed {
+                    // The relay answers only once the reply is whole, and OpenCode's default
+                    // gives up after five minutes. Outlast the relay's nine minute limit.
+                    config["provider"]["moss"]["options"]["headerTimeout"] = 570_000.into();
+                }
                 spec.env.push(("MOSS_AI_KEY".into(), key.clone()));
                 spec.env
                     .push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
@@ -277,6 +282,23 @@ mod tests {
             .iter()
             .any(|(name, value)| name == "OPENCODE_CONFIG_CONTENT"
                 && value.contains("https://model.example/v1")));
+        assert!(!spec
+            .env
+            .iter()
+            .any(|(_, value)| value.contains("headerTimeout")));
+
+        // A relayed reply may take longer than OpenCode waits by default.
+        spec.env.clear();
+        super::Credential::CompatibleRelay {
+            key: "key".into(),
+            address: "http://127.0.0.1:4180".into(),
+        }
+        .apply(&mut spec)
+        .unwrap();
+        assert!(spec
+            .env
+            .iter()
+            .any(|(_, value)| value.contains("\"headerTimeout\":570000")));
     }
 
     #[test]
