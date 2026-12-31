@@ -233,6 +233,23 @@ async fn check_roles(platform: &Platform, modules: Option<&Path>) -> Result<(), 
     Ok(())
 }
 
+/// The module host creates its table when it first installs a module.
+async fn has_module_list(platform: &Platform) -> Result<bool, &'static str> {
+    let access = AccessContext::new(Default::default(), "update-trial");
+    let context = DataContext::open(&platform.app, &access)
+        .await
+        .map_err(|_| "modules")?;
+    let row = context
+        .db()
+        .query_one(
+            "SELECT to_regclass('moss_modules.catalog') IS NOT NULL",
+            &[],
+        )
+        .await
+        .map_err(|_| "modules")?;
+    Ok(row.get(0))
+}
+
 async fn check_modules(platform: &Platform, modules: Option<&Path>) -> Result<(), &'static str> {
     let Some(path) = modules else {
         return Ok(());
@@ -241,6 +258,9 @@ async fn check_modules(platform: &Platform, modules: Option<&Path>) -> Result<()
     let Some(admin) = settings.admin_user_id else {
         return Ok(());
     };
+    if !has_module_list(platform).await? {
+        return Ok(());
+    }
     let database = platform.app.clone();
     tokio::task::spawn_blocking(move || {
         let cipher = SecretCipher::connectors(&crate::modules::connector_keyring_env(

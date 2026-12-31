@@ -517,6 +517,9 @@ def main():
             for file in sorted(runner.root.glob('update-*/journal.jsonl')):
                 steps = [json.loads(line)['step'] for line in file.read_text().split('\n')[:-1]]
                 print('UPDATE BOUNDARIES:', ', '.join(step for step in steps if re.fullmatch('[a-z-]+', step)), flush=True)
+            for file in sorted(runner.root.glob('child-*.log')):
+                for reason in re.findall(r'^moss-update: the trial start (failed: [a-z_]+|ran out of time)$', file.read_text(errors='replace'), re.M):
+                    print('UPDATE TRIAL:', reason, flush=True)
         raise SystemExit(1) from None
     finally:
         if runner is not None:
