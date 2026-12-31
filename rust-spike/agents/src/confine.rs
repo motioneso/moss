@@ -4,7 +4,8 @@
 //! Linux: `moss-confine` applies a Landlock rule set to itself and then becomes the agent, so
 //! the agent and everything it starts can only reach the folders listed here. The rule set is
 //! an allow list, so anything not named (other accounts, the database folder, the key store)
-//! is refused by the kernel.
+//! is refused by the kernel. It also takes local sockets away (see `local_sockets`), which
+//! Landlock does not cover. The network stays open.
 //!
 //! macOS and Windows: no confinement yet. `status()` says so, and the shared-install notice
 //! must not claim more (Phase 3 kill gate).
@@ -26,6 +27,8 @@ pub struct Confinement {
     pub write: Vec<PathBuf>,
     /// The `moss-confine` program.
     pub launcher: PathBuf,
+    /// Leaves local sockets reachable. Closed unless a launch asks otherwise.
+    pub open_local_sockets: bool,
 }
 
 /// System folders every agent needs to start: libraries, certificates, time zones, devices.
@@ -72,6 +75,9 @@ impl Confinement {
             out.push("--write".into());
             out.push(p.to_string_lossy().into_owned());
         }
+        if self.open_local_sockets {
+            out.push("--open-local-sockets".into());
+        }
         out.push("--".into());
         out.push(program.to_string_lossy().into_owned());
         out.extend(args.iter().cloned());
@@ -84,22 +90,56 @@ pub struct ConfinementStatus {
     pub os: &'static str,
     /// True only where this build can confine an agent and the kernel accepted it.
     pub enforced: bool,
+    /// True where a confined agent also cannot reach the service manager, keyrings, Docker or
+    /// any other local socket.
+    pub local_sockets_closed: bool,
     pub detail: String,
 }
 
 /// What this OS gives. On Linux it asks the kernel, so an old kernel reports false.
+const SOCKETS_FILE: &str = "runner.sockets";
+
+/// Records in the runner folder whether the agents it starts have local sockets closed.
+pub fn record_local_sockets(root: &std::path::Path, closed: bool) -> std::io::Result<()> {
+    std::fs::write(
+        root.join(SOCKETS_FILE),
+        if closed { "closed" } else { "open" },
+    )
+}
+
+/// Whether agents have local sockets closed. The runner's record decides where there is a runner,
+/// and a missing record counts as open.
+pub fn local_sockets_closed(runner_root: Option<&std::path::Path>) -> bool {
+    match runner_root {
+        Some(root) => std::fs::read_to_string(root.join(SOCKETS_FILE)).is_ok_and(|s| s == "closed"),
+        None => status().local_sockets_closed,
+    }
+}
+
 pub fn status() -> ConfinementStatus {
     #[cfg(target_os = "linux")]
     {
         match linux::probe() {
-            Ok(abi) => ConfinementStatus {
-                os: "linux",
-                enforced: true,
-                detail: format!("Landlock ABI {abi}: file access limited to each account's own folders; the session bus and process list are not"),
-            },
+            Ok(abi) => {
+                let closed = crate::local_sockets::supported();
+                let sockets = if closed {
+                    "local sockets closed"
+                } else {
+                    "local sockets open, this kernel takes no call filter"
+                };
+                ConfinementStatus {
+                    os: "linux",
+                    enforced: true,
+                    local_sockets_closed: closed,
+                    detail: format!(
+                        "Landlock ABI {abi}: file access limited to each account's own folders; {sockets}"
+                    ),
+                }
+            }
             Err(e) => ConfinementStatus {
                 os: "linux",
                 enforced: false,
+                local_sockets_closed: false,
                 detail: format!("Landlock unavailable: {e}"),
             },
         }
@@ -109,6 +149,7 @@ pub fn status() -> ConfinementStatus {
         ConfinementStatus {
             os: "macos",
             enforced: false,
+            local_sockets_closed: false,
             detail: "not built yet; the planned route is the system sandbox profile".into(),
         }
     }
@@ -117,6 +158,7 @@ pub fn status() -> ConfinementStatus {
         ConfinementStatus {
             os: std::env::consts::OS,
             enforced: false,
+            local_sockets_closed: false,
             detail: "not built yet; every account's agent can read this person's files, including other accounts' folders and the server's data. The planned route is an AppContainer, which also needs a named-pipe transport".into(),
         }
     }
@@ -196,5 +238,24 @@ pub mod linux {
             RulesetStatus::FullyEnforced | RulesetStatus::PartiallyEnforced => Ok(()),
             RulesetStatus::NotEnforced => Err("the kernel did not enforce the rules".into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod socket_record_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_runner_that_recorded_closed_counts_as_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Some(dir.path());
+        assert!(!local_sockets_closed(root), "no record");
+        record_local_sockets(dir.path(), true).unwrap();
+        assert!(local_sockets_closed(root));
+        record_local_sockets(dir.path(), false).unwrap();
+        assert!(
+            !local_sockets_closed(root),
+            "the runner started without a launcher"
+        );
     }
 }

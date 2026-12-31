@@ -130,12 +130,15 @@ pub(crate) async fn view(settings: &Settings, access: &AccessContext) -> anyhow:
     cx.commit()
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
-    let chat_ready =
-        crate::runner_config::read_choice(&settings.database, access, settings.runner.as_deref())
-            .await
-            .is_some_and(|choice| choice.ready);
+    let chat_ready = crate::runner_config::preview_choice(
+        &settings.database,
+        access,
+        settings.runner.as_deref(),
+    )
+    .await
+    .is_some_and(|choice| choice.ready);
     Ok(
-        json!({"chatReady":chat_ready,"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2),"authMethod":r.get::<_,String>(3)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2),"needsActivation":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin,"credentialStorageReady":settings.cipher.is_some(),"overrideEnabled":override_enabled}),
+        json!({"chatReady":chat_ready,"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2),"authMethod":r.get::<_,String>(3)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2),"needsActivation":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin,"credentialStorageReady":settings.cipher.is_some(),"overrideEnabled":override_enabled,"localSocketsOpen":!moss_agents::confine::local_sockets_closed(settings.runner.as_deref())}),
     )
 }
 async fn read(
@@ -399,7 +402,7 @@ pub(crate) async fn choose_default(
             let row = cx.db().query_opt("SELECT m.id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND m.owner_user_id=$2 AND p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities)", &[&id,&access.actor_user_id()]).await?;
             anyhow::ensure!(row.is_some(), "Model unavailable");
             anyhow::ensure!(model_ready(&cx, &settings, id).await?, "Provider not signed in");
-            cx.db().execute("UPDATE app.ai_configured_models m SET status='active',capabilities=CASE WHEN $2 THEN ARRAY['chat','summarization'] ELSE ARRAY['chat'] END,updated_at=now() WHERE id=$1", &[&id,&summarizes]).await?;
+            cx.db().execute("UPDATE app.ai_configured_models m SET status='active',capabilities=CASE WHEN $2 THEN ARRAY['chat','summarization','json'] ELSE ARRAY['chat'] END,updated_at=now() WHERE id=$1", &[&id,&summarizes]).await?;
         }
         for (key,value) in [("ai.admin_pinned_model_id",json!(choice.model_id)), ("ai.admin_pinned_provider_id",Value::Null)] {
             cx.db().execute("INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES($1,$2,$3) ON CONFLICT(owner_user_id,key) DO UPDATE SET value_json=EXCLUDED.value_json,revision=app.preferences.revision+1,updated_at=now()", &[&access.actor_user_id(),&key,&value]).await?;

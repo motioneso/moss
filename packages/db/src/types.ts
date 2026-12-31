@@ -812,6 +812,40 @@ export interface AiProviderConfigsTable {
   updated_at: TimestampColumn;
 }
 
+export interface AiAgentsTable {
+  id: string;
+  name: string;
+  source: "registry" | "own_command" | "built_in";
+  program: string;
+  args: ColumnType<unknown, string | undefined, string>;
+  env: ColumnType<unknown, string | undefined, string>;
+  readable_folders: ColumnType<unknown, string | undefined, string>;
+  version: string | null;
+  checksum_state: ColumnType<
+    "not_checked" | "matched" | "unpublished",
+    "not_checked" | "matched" | "unpublished" | undefined,
+    "not_checked" | "matched" | "unpublished"
+  >;
+  secret_setting_names: TextArrayColumn;
+  installed_by_user_id: string | null;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
+export interface AiAgentUsersTable {
+  agent_id: string;
+  user_id: string;
+  chosen_model: string | null;
+  test_result: "works" | "chat_only" | "not_working" | null;
+  test_version: string | null;
+  tested_at: NullableTimestampColumn;
+  agreed: ColumnType<unknown, string | undefined, string>;
+  sealed_sign_in: ColumnType<unknown, object | null | undefined, object | null>;
+  sealed_settings: ColumnType<unknown, object | null | undefined, object | null>;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
 export interface AiConfiguredModelsTable {
   id: string;
   provider_config_id: string;
@@ -2194,6 +2228,8 @@ export interface MossDatabase {
   "app.email_action_suppression": EmailActionSuppressionTable;
   "app.email_action_suppression_evidence": EmailActionSuppressionEvidenceTable;
   "app.ai_provider_configs": AiProviderConfigsTable;
+  "app.ai_agents": AiAgentsTable;
+  "app.ai_agent_users": AiAgentUsersTable;
   "app.ai_configured_models": AiConfiguredModelsTable;
   "app.ai_assistant_action_requests": AiAssistantActionRequestsTable;
   "app.moss_action_audit_log": MossActionAuditLogTable;

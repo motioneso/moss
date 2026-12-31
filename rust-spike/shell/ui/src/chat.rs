@@ -652,7 +652,7 @@ pub fn ChatDrawer(
             {move || match active_agent.get() {
                 Some(agent_chat) => {
                     let sig = Signal::derive(move || agent_chat.clone());
-                    view! { <crate::agent_chat::AgentChatView active=sig /> }.into_any()
+                    view! { <crate::agent_chat::AgentChatView active=sig covered=conv_open /> }.into_any()
                 }
                 None => view! {
             <div class="chatd__body-wrap">

@@ -110,6 +110,7 @@ async fn app_map(Json(body): Json<Value>) -> Result<Json<Value>, StatusCode> {
 struct FixtureEndpoint {
     protocol: Protocol,
     url: String,
+    privacy_class: moss_platform_routing::router::PrivacyClass,
 }
 #[async_trait]
 impl EndpointStore for FixtureEndpoint {
@@ -118,6 +119,7 @@ impl EndpointStore for FixtureEndpoint {
             protocol: self.protocol,
             base_url: self.url.clone(),
             credential: Secret::from_cipher_plaintext("TEST-NOT-A-REAL-SECRET".into()),
+            privacy_class: self.privacy_class,
         })
     }
 }
@@ -129,6 +131,8 @@ async fn adapter(Json(body): Json<Value>) -> Result<Json<Value>, StatusCode> {
             .as_str()
             .ok_or(StatusCode::BAD_REQUEST)?
             .into(),
+        privacy_class: serde_json::from_value(body["privacyClass"].clone())
+            .unwrap_or(moss_platform_routing::router::PrivacyClass::Cloud),
     };
     let model: Model =
         serde_json::from_value(body["model"].clone()).map_err(|_| StatusCode::BAD_REQUEST)?;

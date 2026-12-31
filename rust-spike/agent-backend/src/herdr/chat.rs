@@ -63,7 +63,7 @@ pub fn parse_chat(v: &Value) -> Result<Chat, BackendError> {
                 .unwrap_or("")
                 .to_string(),
             at: m.get("at").and_then(time_ms),
-            settled: !(working && i + 1 == n),
+            settled: !(working && i + 1 == n) && m.get("waiting") != Some(&Value::Bool(true)),
         });
     }
     Ok(Chat {
