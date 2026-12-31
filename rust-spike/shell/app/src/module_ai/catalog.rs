@@ -841,3 +841,27 @@ impl AiStore {
         })
     }
 }
+
+#[cfg(test)]
+mod privacy_class_tests {
+    use super::*;
+
+    #[test]
+    fn a_vendor_connected_agent_is_cloud_whatever_its_label_says() {
+        for (auth, agent) in [
+            ("cli", None),
+            ("api_key", Some("claude-acp")),
+            ("api_key", Some("codex-acp")),
+        ] {
+            assert_eq!(
+                parse_route_privacy_class("local_only", auth, agent, None),
+                PrivacyClass::Cloud,
+                "{auth} {agent:?}"
+            );
+        }
+        assert_eq!(
+            parse_route_privacy_class("local_only", "api_key", None, None),
+            PrivacyClass::LocalOnly
+        );
+    }
+}

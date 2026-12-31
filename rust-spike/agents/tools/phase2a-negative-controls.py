@@ -20,28 +20,44 @@ def replace_body(source, name, replacement):
     return source[:opening + 1] + '\n' + replacement + '\n' + source[end - 1:]
 
 
+TEST = 'relay_credentials_refuse_non_loopback_addresses_before_launch'
+GUARD = 'if !is_loopback_relay_address(address) {'
+
+
+def nth_guard(source, n):
+    """Disable the n-th launch guard."""
+    parts = source.split(GUARD)
+    assert len(parts) == 3, 'expected two launch guards'
+    return GUARD.join(parts[: n + 1]) + 'if false {' + GUARD.join(parts[n + 1 :])
+
+
+CONTROLS = {
+    'loopback check': lambda s: replace_body(s, 'is_loopback_relay_address', 'true'),
+    'Claude launch guard': lambda s: nth_guard(s, 0),
+    'OpenCode launch guard': lambda s: nth_guard(s, 1),
+}
+
 with tempfile.TemporaryDirectory(prefix='moss-agents-negative-') as scratch:
     copy = pathlib.Path(scratch) / 'agents'
     shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns('target', '__pycache__'))
     credential = copy / 'src/credential.rs'
-    credential.write_text(
-        replace_body(credential.read_text(), 'is_loopback_relay_address', 'true')
-    )
+    original = credential.read_text()
     target = pathlib.Path(os.environ.get('CARGO_TARGET_DIR') or ROOT / 'target')
     env = dict(os.environ, CARGO_TARGET_DIR=str(target / 'negative'))
-    result = subprocess.run(
-        ['cargo', '+1.95.0', 'test', '--offline', '-j', '4', 'relay_credentials_refuse_non_loopback_addresses_before_launch'],
-        cwd=copy,
-        env=env,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    expected = 'relay_credentials_refuse_non_loopback_addresses_before_launch'
-    panicked = f"{expected}' " in result.stdout or f'{expected} ... FAILED' in result.stdout
-    if result.returncode == 0 or not panicked or 'panicked at' not in result.stdout:
-        raise RuntimeError('credential loopback guard did not fail for the expected reason:\n' + result.stdout[-3000:])
-    print(f'NEGATIVE credential loopback check removed: expected failure, exit {result.returncode}')
-    for line in result.stdout.splitlines():
-        if 'FAILED' in line or 'panicked' in line or 'test result:' in line:
-            print(line[:250])
+    for label, mutate in CONTROLS.items():
+        credential.write_text(mutate(original))
+        result = subprocess.run(
+            ['cargo', '+1.95.0', 'test', '--offline', '-j', '4', TEST],
+            cwd=copy,
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        failed = f'{TEST} ... FAILED' in result.stdout and 'panicked at' in result.stdout
+        if result.returncode == 0 or not failed:
+            raise RuntimeError(f'{label} removed, test did not fail:\n' + result.stdout[-3000:])
+        print(f'NEGATIVE {label} removed: expected failure, exit {result.returncode}')
+        for line in result.stdout.splitlines():
+            if 'FAILED' in line or 'panicked' in line or 'test result:' in line:
+                print(line[:250])

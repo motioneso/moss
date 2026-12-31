@@ -247,6 +247,19 @@ async fn phase2a_postgres_spawn_privacy_relay_and_launch_effort() {
         "provider credential leaked into accounts.json"
     );
 
+    // A vendor-connected agent is refused under the same bound.
+    let mut codex = choice.clone();
+    codex.kind = "codex";
+    let refused = crate::runner_credential::sync(&app_db, &runner_dir, &access, &codex)
+        .await
+        .expect_err("Codex must be refused under a local-only bound");
+    assert!(
+        refused
+            .to_string()
+            .contains("cannot run under a local-only or enclave"),
+        "{refused}"
+    );
+
     // Capture the runner IPC configure message: it must carry a loopback relay bearer, not
     // the provider secret, even though the admin owns the provider.
     moss_network::config::private_write(&runner_dir.join("runner.secret"), b"p2a-secret\n")
@@ -477,7 +490,8 @@ async fn phase2a_postgres_standalone_allowances_influence_routing() {
 
     // A finished agent turn moves the same totals, once, and the caps act on them.
     root.execute(
-        "UPDATE app.ai_provider_configs SET trial_cap_usd = 10 WHERE id = $1",
+        "UPDATE app.ai_provider_configs SET trial_cap_usd = 10, safety_cap_usd = NULL \
+         WHERE id = $1",
         &[&route_b],
     )
     .await
@@ -527,6 +541,16 @@ async fn phase2a_postgres_standalone_allowances_influence_routing() {
         })
         .expect("prepaid budget reading");
     assert!((budget.used_pct.unwrap() - 15.0).abs() < 0.1);
+
+    // Spend past the budget. No monthly cap is set, so only the budget can refuse route B.
+    let large = Usage {
+        input_tokens: Some(2_000_000),
+        output_tokens: Some(0),
+        ..Default::default()
+    };
+    store
+        .record_turn_spend(actor, "p2a-turn-2", decision, "acp", large)
+        .await;
 
     let before_b = b_bytes.load(AtomicOrdering::SeqCst);
     let (_, third) = store
