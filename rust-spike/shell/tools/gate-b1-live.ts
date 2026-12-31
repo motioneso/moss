@@ -339,40 +339,51 @@ async function runFlow(
   await card.waitFor({ timeout: 30_000 });
   const taskRef = (await card.getAttribute("data-task-ref"))!;
   assert(taskRef, "new task has no ref");
-  await shot("00-desktop-board-new-task.png");
+  await shot("00-board-new-task.png");
   const states: string[] = [taskState(taskRef)];
 
   // Message the coordinator from Moss chat; watch the reply arrive without a reload.
   await page.locator('button[data-action="open-coordinator-chat"]').click();
   await page.waitForSelector('[data-agent-thread="true"]', { timeout: 30_000 });
   const composer = page.locator('textarea[aria-label="Message the coordinator"]');
+  // The marker is split in the prompt, so only a real reply can contain it whole.
   await composer.fill(
-    `Please start task ${taskRef}: run \`herdr-task start ${taskRef} --now --model claude-haiku-5-5 --effort low\` in the space folder. After it starts, reply with exactly: ${replyMarker}`
+    `Please start task ${taskRef}: run \`herdr-task start ${taskRef} --now --model claude-haiku-5-5 --effort low\` in the space folder. After it starts, reply with one line made of B1-${nonce}, then one space, then the word ready.`
   );
   const loadsAtSend = pageLoads;
-  await composer.press("Enter");
   let detectedAt = 0;
-  await until("coordinator reply in the service chat", 120_000, async () => {
-    const r = await admin!.get(`/api/agents/chats/${encodeURIComponent(coordKey)}`, { headers });
-    if (r.status() !== 200) return false;
-    const body = (await r.json()) as {
-      messages: Array<{ sender: string; text: string; settled?: boolean }>;
-    };
-    const hit = body.messages.some(
-      (m) => m.sender !== "person" && m.settled !== false && m.text.includes(replyMarker)
-    );
-    if (hit && !detectedAt) detectedAt = Date.now();
-    return hit;
-  });
-  await page.waitForFunction(
-    (needle) =>
-      (document.querySelector('[data-agent-thread="true"]')?.textContent ?? "").includes(needle),
-    replyMarker,
-    { timeout: 15_000 }
-  );
-  const seenAt = Date.now();
+  let seenAt = 0;
+  // Watch the screen and the service together, so the screen's time is not held back.
+  const onScreen = page
+    .waitForFunction(
+      (needle) =>
+        [...document.querySelectorAll('[data-agent-thread="true"] .chatd-msg')].some(
+          (m) =>
+            m.querySelector(".chatd-agent-origin")?.textContent === "Coordinator" &&
+            (m.querySelector(".chatd-bubble")?.textContent ?? "").includes(needle)
+        ),
+      replyMarker,
+      { timeout: 135_000, polling: 100 }
+    )
+    .then(() => {
+      seenAt = Date.now();
+    });
+  await composer.press("Enter");
+  await Promise.all([
+    onScreen,
+    until("coordinator reply in the service chat", 120_000, async () => {
+      const r = await admin!.get(`/api/agents/chats/${encodeURIComponent(coordKey)}`, { headers });
+      if (r.status() !== 200) return false;
+      const body = (await r.json()) as { messages: Array<{ sender: string; text: string }> };
+      const hit = body.messages.some(
+        (m) => m.sender === "coordinator" && m.text.includes(replyMarker)
+      );
+      if (hit && !detectedAt) detectedAt = Date.now();
+      return hit;
+    })
+  ]);
   const loadsDuringReply = pageLoads - loadsAtSend;
-  await shot("01-desktop-chat-live-reply.png");
+  await shot("01-chat-live-reply.png");
 
   // Answer a permission request in the chat.
   await composer.fill(
@@ -382,12 +393,12 @@ async function runFlow(
   const cardLoc = page.locator(".action-request-card").first();
   await cardLoc.waitFor({ state: "visible", timeout: 120_000 });
   assert(!existsSync(touchMarker), "the command ran before the answer");
-  await shot("02-desktop-request-card.png");
+  await shot("02-request-card.png");
   await page.locator('[data-action="approve-ask"]').click();
   await until("the approved command file", 60_000, () => existsSync(touchMarker));
   await cardLoc.waitFor({ state: "hidden", timeout: 30_000 });
   await delay(1500);
-  await shot("03-desktop-request-approved.png");
+  await shot("03-request-approved.png");
 
   // Wait for the task's worker to publish its proof and mark the task Ready.
   await until("task ready", 240_000, () => {
@@ -403,7 +414,7 @@ async function runFlow(
   await page.waitForSelector(`button[data-action="open-proof"][data-task-ref="${taskRef}"]`, {
     timeout: 30_000
   });
-  await shot("04-desktop-board-ready.png");
+  await shot("04-board-ready.png");
   // A proof published seconds ago may not be listed yet; the screen says to try again.
   const proofAskedAt = Date.now();
   let proofTries = 0;
@@ -438,7 +449,7 @@ async function runFlow(
   );
   const proofPath = new URL(page.url()).pathname;
   assert(proofPath.includes(`/artifacts/${artifactId}`), `unexpected proof path ${proofPath}`);
-  await shot("05-desktop-proof.png");
+  await shot("05-proof.png");
 
   const accept = page.locator('button[data-action="accept-task"]');
   await accept.waitFor({ state: "visible", timeout: 15_000 });
@@ -584,7 +595,7 @@ try {
     {
       stdio: ["ignore", mossLog, mossLog],
       env: {
-        PATH: process.env.PATH,
+        PATH: `${scratchLocalBin}:${process.env.PATH ?? ""}`,
         HOME: scratchHome,
         SHEPHERDR_DATA: scratchShepherdrData,
         SHEPHERDR_PORT: herdrPort

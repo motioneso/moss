@@ -167,10 +167,10 @@ elif verb in ("ready", "accept", "comment", "reject", "done"):
         t["state"] = "done"
         t["done_at"] = t["accepted_at"] = now()
     elif verb == "comment":
-        text = " ".join(pos) if pos else (flag("--text") or "")
+        text = " ".join(pos[1:]) if pos[1:] else (flag("--text") or "")
         t.setdefault("notes", []).append({"at": now(), "by": "person", "text": "Comment: " + text})
     elif verb == "reject":
-        text = " ".join(pos) if pos else (flag("--text") or "")
+        text = " ".join(pos[1:]) if pos[1:] else (flag("--text") or "")
         t.setdefault("notes", []).append({"at": now(), "by": "person", "text": "Send back: " + text})
         t["state"] = "running"
         t.pop("ready_at", None)
