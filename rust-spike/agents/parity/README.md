@@ -8,6 +8,9 @@ Needs `tsx` from a checkout with `node_modules` (development only; Moss itself s
 | Agent permission asks (`classifyAcpPermission` vs `policy::classify`)  | 225 shared names, 127 OpenCode names against their twins | 0 differ    |
 | Approval route (`resolvePolicy`, `familyAllowsAutoRun` vs `approvals`) | 14,336 (every combination)                               | 0 differ    |
 
+One difference is deliberate: Rust asks about a missing or unlisted tool name, and the TypeScript
+refuses it.
+
 ```sh
 python3 -I parity/gen-cases.py > /tmp/cases.json
 tsx parity/ts-decide.ts /tmp/cases.json > /tmp/ts.json

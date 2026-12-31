@@ -37,6 +37,7 @@ fn main() {
     );
     let setup = AccountSetup {
         kind: AgentKind::Claude,
+        record: None,
         program: program.into(),
         sign_in_home: home.into(),
         person_home: false,

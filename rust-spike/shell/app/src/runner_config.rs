@@ -1,14 +1,17 @@
 //! Writes the chat runner's per-account configuration from the person's saved AI choice.
 //!
-//! The choice is the account's saved model, or its first active CLI-subscription model in the
-//! AI tables, read as that account so row rules apply. The runner reads
-//! `<runner folder>/accounts.json` and picks up a rewrite on its next chat op.
+//! Selection runs through the unified model router (`module_ai::select_chat_choice`) as the
+//! signed-in account so row rules, hard privacy bounds, safety caps and explicit pins apply
+//! identically across chat and background calls. The runner reads `<runner folder>/accounts.json`
+//! and picks up a rewrite on its next chat op.
 //!
 //! The file holds program/model metadata and a per-account home, with no credential. The server
 //! opens the selected provider row under the requesting account, then configures that runner
 //! account over its authenticated local socket. An owner receives its own credential; a shared
 //! provider gives the member only a scoped local relay bearer. The provider secret stays in the
 //! server for that path. Legacy parity: acp-launch-credential.ts and acp-host.ts.
+use moss_agents::launch;
+use moss_platform_routing::router::InvocationMode;
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -24,16 +27,36 @@ static WRITE: Mutex<()> = Mutex::new(());
 pub const FILE: &str = "accounts.json";
 
 /// The agent behind a saved provider: runner kind, program name.
-fn agent(acp_agent_id: &str) -> Option<(&'static str, &'static str)> {
+pub(crate) fn agent(acp_agent_id: &str) -> Option<(&'static str, &'static str)> {
     match acp_agent_id {
         "claude-acp" => Some(("claude", "claude")),
         "codex-acp" => Some(("codex", "codex")),
         "opencode" => Some(("opencode", "opencode")),
-        _ => None,
+        id => Some(("acp", launch::built_in_program(id)?)),
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+/// Names of the installed agents Moss starts over ACP and has no sign-in for.
+pub fn new_agents(runner: &Path, home: Option<&Path>) -> Vec<String> {
+    launch::built_in_ids()
+        .filter(|id| *id != launch::OPENCODE)
+        .filter_map(launch::built_in)
+        .filter(|record| {
+            launch::built_in_program(&record.id)
+                .is_some_and(|name| find_program(runner, name, home).is_some())
+        })
+        .map(|record| record.name)
+        .collect()
+}
+
+/// The launch record the runner needs for an agent it has no driver of its own for.
+fn launch_record(choice: &Choice, program: &Path) -> Option<launch::LaunchRecord> {
+    let id = launch::built_in_ids()
+        .find(|id| launch::built_in_program(id) == Some(choice.program_name))?;
+    launch::found(id, program)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub kind: &'static str,
     pub program_name: &'static str,
@@ -71,77 +94,31 @@ pub(crate) fn ready(entry: &Entry, runner: Option<&Path>, cipher: Option<&Secret
 
 /// Ready entries first, each group in saved order. An unready entry stays in the list, so a lone
 /// one still names the agent and its failure can ask for a fresh sign-in.
+#[cfg(test)]
 fn prefer_ready<T>(rows: impl IntoIterator<Item = T>, ready: impl Fn(&T) -> bool) -> Vec<T> {
     let (mut first, rest): (Vec<T>, Vec<T>) = rows.into_iter().partition(|row| ready(row));
     first.extend(rest);
     first
 }
 
-/// The account's chat agent, including administrator-shared providers visible under RLS.
-/// A shared choice uses the server relay; it never grants the member its owner's credential.
-/// An entry chat can run now wins over one that only names an agent.
+/// The account's chat agent, selected through the unified model router (persisting a decision
+/// receipt on ready dispatches). A shared choice uses the server relay; it never grants the
+/// member its owner's credential.
 pub async fn read_choice(
     db: &Database,
     access: &AccessContext,
     runner: Option<&Path>,
 ) -> Option<Choice> {
-    let cx = DataContext::open(db, access).await.ok()?;
-    let rows = cx
-        .db()
-        .query(
-            "SELECT COALESCE(p.acp_agent_id, CASE WHEN p.provider_kind='openai-compatible' THEN 'opencode' END), \
-                    (SELECT m.provider_model_id FROM app.ai_configured_models m \
-                      WHERE m.provider_config_id = p.id AND m.status = 'active' AND 'chat'=ANY(m.capabilities) \
-                        AND (pin.model IS NULL OR m.id::text = pin.model) \
-                      ORDER BY m.created_at, m.id LIMIT 1), p.id, p.owner_user_id <> app.current_actor_user_id(), \
-                    p.provider_kind::text, p.auth_method, p.encrypted_credential, p.owner_user_id \
-             FROM app.ai_provider_configs p \
-             CROSS JOIN (SELECT COALESCE( \
-                  (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_model_id'), \
-                  CASE WHEN (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_provider_id') IS NULL \
-                    AND EXISTS (SELECT 1 FROM app.instance_settings WHERE key=$2 AND value->'value'='true'::jsonb) \
-                    THEN (SELECT selected.id::text FROM app.ai_configured_models selected \
-                      JOIN app.ai_provider_configs source ON source.id=selected.provider_config_id \
-                      WHERE selected.id::text=(SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id=app.current_actor_user_id() AND key=$1) \
-                        AND selected.status='active' AND source.status='active' AND source.purpose='assistant' \
-                        AND selected.allow_user_override AND 'chat'=ANY(selected.capabilities)) END) AS model) pin \
-             WHERE (p.auth_method = 'cli' OR p.provider_kind='openai-compatible') AND p.status = 'active' AND p.purpose = 'assistant' \
-               AND p.id::text = COALESCE((SELECT value_json #>> '{}' FROM app.preferences \
-                   WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_provider_id'), p.id::text) \
-               AND (pin.model IS NULL OR EXISTS (SELECT 1 FROM app.ai_configured_models m \
-                    WHERE m.provider_config_id = p.id AND m.status = 'active' AND 'chat'=ANY(m.capabilities) \
-                      AND m.id::text = pin.model AND 'chat' = ANY(m.capabilities))) \
-             ORDER BY (p.owner_user_id = app.current_actor_user_id()) DESC, p.is_instance_default DESC, (p.auth_method='cli') DESC, p.updated_at DESC, p.id",
-            &[&crate::ai_settings::MODEL_KEY, &crate::ai_settings::OVERRIDE_KEY],
-        )
-        .await
-        .ok()?;
-    let cipher = runner.and_then(|root| crate::runner_credential::cipher(root).ok());
-    let rows = rows.iter().map(|row| {
-        let stored: Value = row.get(6);
-        let entry = Entry {
-            agent: row.get(0),
-            kind: row.get(4),
-            auth: row.get(5),
-            stored: &stored,
-            owner: row.get(7),
-        };
-        (ready(&entry, runner, cipher.as_ref()), row)
-    });
-    prefer_ready(rows, |(ready, _)| *ready)
-        .into_iter()
-        .find_map(|(ready, row)| {
-            let (kind, program_name) = agent(&row.get::<_, Option<String>>(0)?)?;
-            let model = row.get::<_, Option<String>>(1)?;
-            Some(Choice {
-                kind,
-                program_name,
-                model: Some(model),
-                provider: Some(row.get(2)),
-                shared: row.get(3),
-                ready,
-            })
-        })
+    crate::module_ai::select_chat_choice(db, access, runner, InvocationMode::Interactive).await
+}
+
+/// Non-logging router preview used by Settings UI reads, failure diagnostics and relay re-checks.
+pub(crate) async fn preview_choice(
+    db: &Database,
+    access: &AccessContext,
+    runner: Option<&Path>,
+) -> Option<Choice> {
+    crate::module_ai::select_chat_choice(db, access, runner, InvocationMode::PreviewNoLog).await
 }
 
 /// File names an agent program can have. Windows cannot start a bare name, so its installs are
@@ -154,8 +131,6 @@ fn program_names(name: &str, windows: bool) -> Vec<String> {
     names
 }
 
-/// Where an agent program is found. The instance's own folder comes first, then the usual
-/// places a person installs a command-line agent.
 /// The person's own home folder, where they may have installed an agent themselves.
 pub fn person_home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
@@ -208,16 +183,17 @@ pub fn apply(
         Some((choice, program)) => {
             let home = runner.join("accounts").join(account).join("home");
             make_private_dir(&home)?;
-            accounts.insert(
-                account.to_string(),
-                json!({
-                    "kind": choice.kind,
-                    "program": program,
-                    "sign_in_home": home,
-                    "person_home": false,
-                    "model": choice.model,
-                }),
-            );
+            let mut entry = json!({
+                "kind": choice.kind,
+                "program": program,
+                "sign_in_home": home,
+                "person_home": false,
+                "model": choice.model,
+            });
+            if choice.kind == "acp" {
+                entry["record"] = json!(launch_record(choice, program));
+            }
+            accounts.insert(account.to_string(), entry);
         }
         None => {
             accounts.remove(account);
@@ -282,7 +258,7 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool 
 }
 
 pub async fn failure_message(db: &Database, root: &Path, access: &AccessContext) -> &'static str {
-    if let Some(choice) = read_choice(db, access, Some(root)).await {
+    if let Some(choice) = preview_choice(db, access, Some(root)).await {
         if choice.kind == "codex" {
             return if choice.shared {
                 "Ask an administrator to reconnect Codex in AI settings, then try again."
@@ -291,9 +267,22 @@ pub async fn failure_message(db: &Database, root: &Path, access: &AccessContext)
             };
         }
         if let (Some(provider), Ok(cx)) = (choice.provider, DataContext::open(db, access).await) {
-            let imported = cx.db().query_opt("SELECT encrypted_credential,auth_method FROM app.ai_provider_configs WHERE id=$1", &[&provider]).await.ok().flatten().is_some_and(|row| {
-                crate::runner_credential::needs_sign_in(&row.get::<_,String>(1), &row.get(0), crate::runner_credential::cipher(root).ok().as_ref())
-            });
+            let imported = cx
+                .db()
+                .query_opt(
+                    "SELECT encrypted_credential,auth_method FROM app.ai_provider_configs WHERE id=$1",
+                    &[&provider],
+                )
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|row| {
+                    crate::runner_credential::needs_sign_in(
+                        &row.get::<_, String>(1),
+                        &row.get(0),
+                        crate::runner_credential::cipher(root).ok().as_ref(),
+                    )
+                });
             if imported {
                 return if choice.shared {
                     "Ask an administrator to reconnect this chat agent in AI settings, then try again."
@@ -363,6 +352,9 @@ mod tests {
         assert_eq!(agent("claude-acp"), Some(("claude", "claude")));
         assert_eq!(agent("codex-acp"), Some(("codex", "codex")));
         assert_eq!(agent("opencode"), Some(("opencode", "opencode")));
+        assert_eq!(agent("goose"), Some(("acp", "goose")));
+        assert_eq!(agent("muse-code"), Some(("acp", "muse")));
+        assert_eq!(agent("gemini"), Some(("acp", "gemini")));
         assert_eq!(agent("antigravity-acp"), None);
     }
 
@@ -407,6 +399,40 @@ mod tests {
         assert_eq!(mode(dir.join("accounts/alice")), 0o700);
         assert_eq!(mode(dir.join("accounts/alice/home")), 0o700);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_acp_entry_carries_its_launch_record() {
+        let root = scratch();
+        let choice = Choice {
+            kind: "acp",
+            program_name: "muse",
+            model: None,
+            provider: None,
+            shared: false,
+            ready: true,
+        };
+        apply(&root, "a", Some((&choice, Path::new("/opt/muse")))).unwrap();
+        let text = std::fs::read_to_string(root.join(FILE)).unwrap();
+        let entry = &serde_json::from_str::<Value>(&text).unwrap()["accounts"]["a"];
+        assert_eq!(entry["record"]["id"], "muse-code");
+        assert_eq!(entry["record"]["args"], json!(["acp"]));
+        assert_eq!(entry["record"]["source"], "built_in");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_new_agent_list_names_what_is_installed() {
+        let root = scratch();
+        let programs = root.join("programs");
+        std::fs::create_dir(&programs).unwrap();
+        for name in ["goose", "muse", "opencode"] {
+            std::fs::write(programs.join(name), "").unwrap();
+        }
+        let names = new_agents(&root, None);
+        assert!(names.contains(&"goose".into()) && names.contains(&"Muse Code".into()));
+        assert!(!names.contains(&"OpenCode".into()));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

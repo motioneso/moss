@@ -682,6 +682,7 @@ fn application_with_idle(
             database.clone(),
             SecretCipher::ai(&ai_keyring_env(key))
                 .map_err(|_| anyhow::anyhow!("Invalid module AI key"))?,
+            Some(settings.worker_url.clone()),
         )?,
         None => Arc::new(UnconfiguredIntelligence),
     };
@@ -1426,6 +1427,7 @@ pub fn job_model(
         SecretCipher::ai(&ai_keyring_env(key))
             .map_err(|_| anyhow::anyhow!("Invalid module AI key"))?,
         embeddings,
+        Some(settings.worker_url.clone()),
     )
     .map(Some)
 }

@@ -20,6 +20,13 @@ struct Agent {
 #[derive(Clone, Deserialize)]
 struct List {
     agents: Vec<Agent>,
+    /// Installed agents that have no sign-in here yet.
+    #[serde(default)]
+    found: Vec<Found>,
+}
+#[derive(Clone, Deserialize)]
+struct Found {
+    name: String,
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,6 +121,7 @@ fn poll(
 #[component]
 pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
     let agents = RwSignal::new(None::<Vec<Agent>>);
+    let found = RwSignal::new(Vec::<Found>::new());
     let flow = RwSignal::new(None::<Login>);
     let name = RwSignal::new(String::new());
     let active_agent = RwSignal::new(None::<Agent>);
@@ -123,7 +131,10 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
     let refresh = Callback::new(move |()| {
         spawn_local(async move {
             match crate::api::get_json::<List>("/api/onboarding/status").await {
-                Ok(v) => agents.set(Some(v.agents)),
+                Ok(v) => {
+                    found.set(v.found);
+                    agents.set(Some(v.agents));
+                }
                 Err(_) => error.set(Some("AI agents could not be loaded.".into())),
             }
         })
@@ -210,9 +221,9 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
         });
     });
     view! {
-        <section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"Sign in with a subscription"</h2></div>
+        <section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"AI agents"</h2></div>
             <Show when=move ||agents.get().is_none() && error.get().is_none()><p class="jds-load" role="status">"Looking for AI agents"</p></Show>
-            <Show when=move ||agents.get().is_some_and(|v|v.is_empty())><p class="jds-hint">"No AI agents on this server yet"</p></Show>
+            <Show when=move ||agents.get().is_some_and(|v|v.is_empty()) && found.get().is_empty()><p class="jds-hint">"No AI agents on this server yet"</p></Show>
             <ul class="jds-rows jds-rows--inline">{move ||agents.get().map(|rows|rows.into_iter().map(|agent|{
                 let ready=agent.state=="ready";let missing=agent.state=="not_installed";
                 let available=if missing{agent.can_install}else{agent.can_sign_in};
@@ -223,7 +234,10 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
                     else if available {view!{<Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=pending on_click=Callback::new(move |_|act.run(item.clone()))>{label}</Button>}.into_any()}
                     else{view!{<span class="jds-badge jds-badge--neutral">{if agent.can_manage {"Not available here"} else {"Ask an administrator"}}</span>}.into_any()}}</span>
                 </li>}
-            }).collect_view())}</ul>
+            }).collect_view())}
+                {move ||found.get().into_iter().map(|agent|view!{<li><span class="jds-rows__main"><span class="jds-rows__title">{agent.name}</span><span class="jds-rows__detail">"Not signed in"</span></span>
+                    <span class="jds-rows__actions"><span class="jds-badge jds-badge--neutral">"Not tested"</span></span></li>}).collect_view()}
+            </ul>
             {move ||if flow.get().is_none(){error.get().map(|e|view!{<crate::pane_head::RetryLine message=e on_retry=Callback::new(move |_|refresh.run(()))/>})}else{None}}
         </section>
         <Show when=move ||flow.get().is_some()>

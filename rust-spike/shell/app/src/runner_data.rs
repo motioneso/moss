@@ -1156,8 +1156,27 @@ impl Inner {
             return Ok(());
         }
         let tainted = self.provenance.is_tainted(turn_thread);
+        let once = m["card"]["source"] == "agent" && m["card"]["unknown"].is_object();
         let (kind, title, target, fields, content, danger, batch, action) =
             match m["card"]["source"].as_str() {
+                Some("agent") if once => {
+                    let (title, fields) = chat_approvals::unknown_tool_card(
+                        tool,
+                        m["card"]["title"].as_str().unwrap_or(""),
+                        parameters,
+                        &m["card"]["unknown"],
+                    );
+                    (
+                        ApprovalKind::Permission,
+                        title,
+                        String::new(),
+                        fields,
+                        None,
+                        false,
+                        false,
+                        None,
+                    )
+                }
                 Some("agent") => (
                     ApprovalKind::Permission,
                     chat_approvals::PERMISSION_TITLE.into(),
@@ -1219,6 +1238,7 @@ impl Inner {
                 expires: Instant::now() + self.limits.approval_ttl,
                 state: ApprovalState::Pending,
                 tainted,
+                once,
             };
             let covered = st.book.add_or_cover(record);
             if covered {
@@ -1260,6 +1280,7 @@ impl Inner {
                 .usage
                 .and_then(|u| u.1)
                 .and_then(|n| u32::try_from(n).ok()),
+            ..Default::default()
         };
         let (input_tokens, output_tokens) = moss_module_host::ai::usage_columns(Some(counts));
         let duration = report.started.map(|t| t.elapsed());

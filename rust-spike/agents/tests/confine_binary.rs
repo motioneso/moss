@@ -34,6 +34,7 @@ fn a_linked_program_starts_inside_the_confinement() {
         read,
         write: vec![home.clone()],
         launcher: PathBuf::from(env!("CARGO_BIN_EXE_moss-confine")),
+        open_local_sockets: false,
     };
     let (launcher, args) = confinement.wrap(&link, &[]);
     let out = Command::new(launcher)

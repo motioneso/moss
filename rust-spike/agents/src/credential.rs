@@ -11,6 +11,14 @@ pub enum Credential {
 }
 
 impl Credential {
+    /// The secret itself, for scrubbing it out of what an agent says.
+    pub fn secret(&self) -> &str {
+        match self {
+            Self::Subscription { token } | Self::ClaudeRelay { token, .. } => token,
+            Self::Compatible { key, .. } => key,
+        }
+    }
+
     pub fn apply(&self, spec: &mut crate::driver::LaunchSpec) -> std::io::Result<()> {
         use crate::driver::AgentKind;
         match (self, spec.kind) {
@@ -28,15 +36,19 @@ impl Credential {
                     .push(("ANTHROPIC_BASE_URL".into(), address.clone()));
                 spec.env.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
             }
-            (Self::Compatible { key, address }, AgentKind::OpenCode) => {
+            (Self::Compatible { key, address }, AgentKind::Acp)
+                if spec.record.as_ref().is_some_and(|r| r.is_opencode()) =>
+            {
                 // Pass an environment reference in the inline configuration, following
                 // legacy acp-launch-credential.ts. The key is a separate environment value.
-                let config = serde_json::json!({"provider":{"moss":{"npm":"@ai-sdk/openai-compatible",
+                // Merge into the launch config so the ask rules Moss set stay in place.
+                let provider = serde_json::json!({"moss":{"npm":"@ai-sdk/openai-compatible",
                     "name":"Moss", "options":{"baseURL":format!("{}/v1", address.trim_end_matches('/').trim_end_matches("/v1")),
-                    "apiKey":"{env:MOSS_AI_KEY}"}, "models":{spec.model.as_deref().unwrap_or_default():{}}}}});
+                    "apiKey":"{env:MOSS_AI_KEY}"}, "models":{spec.model.as_deref().unwrap_or_default():{}}}});
+                crate::opencode_config::update(&mut spec.env, |config| {
+                    config["provider"] = provider;
+                });
                 spec.env.push(("MOSS_AI_KEY".into(), key.clone()));
-                spec.env
-                    .push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
                 spec.env
                     .push(("OPENCODE_DISABLE_MODELS_FETCH".into(), "true".into()));
                 if let Some(model) = &mut spec.model {
@@ -91,6 +103,7 @@ mod tests {
         };
         let mut spec = crate::driver::LaunchSpec {
             kind: crate::driver::AgentKind::Claude,
+            record: None,
             program: "/unused".into(),
             cwd: "/unused".into(),
             env: vec![],
