@@ -150,7 +150,7 @@ elif verb in ("ready", "accept", "comment", "reject", "done"):
     ref = pos[0] if pos else None
     me = os.environ.get("HC_TERMINAL_ID")
     path, data, t = find(ref=ref) if ref else (None, None, None)
-    if not t and me:
+    if not ref and me:
         path, data, t = find(me=me)
     if not t:
         print(json.dumps({"error": "task not found"}))
