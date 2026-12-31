@@ -216,11 +216,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "Sign out one other session",
         ),
         // You / Devices (device_routes.rs). Approval is the person's own authority.
-        read(
-            "GET",
-            "/api/me/devices",
-            "List your approved devices and whether this one can send",
-        ),
+        read("GET", "/api/me/devices", "List your approved devices"),
         blocked("POST", "/api/me/devices/request", SelfAuthority),
         blocked("DELETE", "/api/me/devices/request", SelfAuthority),
         blocked("POST", "/api/me/devices/{id}/approve", SelfAuthority),

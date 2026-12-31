@@ -263,12 +263,11 @@ async fn record(
     target: Uuid,
     device: Option<Uuid>,
 ) -> Result<(), ApiError> {
+    // The chat module owns the log, and this function is its entry point.
     cx.db()
         .execute(
-            "INSERT INTO app.agent_action_log \
-               (owner_user_id, action, target_kind, target_ref, device_id, outcome) \
-             VALUES ($1, $2, 'device', $3, $4, 'done')",
-            &[&cx.actor_user_id(), &action, &target.to_string(), &device],
+            "SELECT app.record_agent_action($1, 'device', $2, $3)",
+            &[&action, &target.to_string(), &device],
         )
         .await?;
     Ok(())
@@ -327,9 +326,15 @@ pub(crate) async fn on_sign_in(platform: &Platform, cookie: &str, user: Uuid, se
 
 /// A device write never fails a sign-in. The browser keeps Look.
 fn warn_if_failed(step: &str, written: Result<(), ApiError>) {
-    if written.is_err() {
-        log(json!({ "level": "warn", "event": "devices.write_failed", "step": step }));
-    }
+    let Err(error) = written else { return };
+    // The detail is the database's code and message, which carry no row values.
+    let detail = match error {
+        ApiError::Internal(detail) => detail,
+        _ => String::new(),
+    };
+    log(json!({
+        "level": "warn", "event": "devices.write_failed", "step": step, "detail": detail
+    }));
 }
 
 /// Revokes the actor's waiting requests from one browser.
@@ -583,7 +588,9 @@ pub async fn approve(
                 SET state = 'approved', code = NULL, expires_at = NULL, approved_at = now(), \
                     approved_via = 'approved_device', approved_by_device_id = $4 \
               WHERE id = $1 AND owner_user_id = $2 AND state = 'pending' \
-                AND code = $3 AND expires_at > now()",
+                AND code = $3 AND expires_at > now() \
+                AND EXISTS (SELECT 1 FROM app.approved_devices approver \
+                             WHERE approver.id = $4 AND approver.state = 'approved' FOR SHARE)",
             &[&id, &actor, &code, &talker.device_id],
         )
         .await?;

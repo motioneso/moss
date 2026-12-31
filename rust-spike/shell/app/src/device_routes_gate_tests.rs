@@ -401,6 +401,29 @@ async fn approved_devices_row5_look_changes_nothing() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore]
+async fn approved_devices_a_removed_approver_approves_nothing() {
+    let gate = gate().await;
+    let (user, email) = gate.person(false).await;
+    let talk = gate.first(&email).await;
+    let (_, own, code) = gate.waiting(&email).await;
+    let approver = gate.rows(user).await[0].0;
+
+    // The approver is removed after its request passed the device check.
+    let talker = devices::talker(&gate.platform, &talk.headers(), user)
+        .await
+        .unwrap();
+    let remove = "UPDATE app.approved_devices SET state = 'revoked', revoked_at = now() \
+                   WHERE id = $1";
+    gate.root.execute(remove, &[&approver]).await.unwrap();
+
+    let id = Uuid::parse_str(&own).unwrap();
+    let approved = devices::approve(&gate.platform, talker, user, id, &code).await;
+    assert!(approved.is_err(), "a removed device approved another");
+    assert_eq!(state_of(&gate.rows(user).await, &own), "pending");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
 async fn approved_devices_row6_an_old_or_lapsed_code_approves_nothing() {
     let gate = gate().await;
     let (user, email) = gate.person(false).await;

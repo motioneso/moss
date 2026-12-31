@@ -77,7 +77,7 @@ One row is one browser for one person.
 | --------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `id uuid`                                                 | Primary key                                                                 |
 | `owner_user_id uuid`                                      | References `app.users`, deleted with the account                            |
-| `label text`                                              | From `device_label` in `rust-spike/shell/app/src/profile_settings.rs`       |
+| `label text`                                              | From `device_label` in `rust-spike/safety-core/src/devices.rs`              |
 | `device_kind text`                                        | `browser`, `phone_app` or `desktop_app`. Display only, never used to decide |
 | `token_hash bytea`                                        | SHA-256 of the device cookie. The cookie itself is never stored             |
 | `session_id uuid`                                         | The browser sign-in this row is tied to. No foreign key                     |
@@ -163,10 +163,10 @@ If tying the row fails, sign-in still succeeds and the browser has Look.
 
 1. The person opens Devices on the new browser and presses **Ask to approve**.
 2. They enter their password again through the existing sign-in route. `sign_in` also ends the browser's earlier session of the same person **[new]**.
-3. The new browser requests approval. The server refuses unless the session's `created_at` is under 10 minutes old. Session refresh never changes `created_at` **[main]**.
+3. The new browser requests approval. The server refuses unless the session's `created_at` is under 10 minutes old. Session refresh never changes `created_at` **[main]**. A browser whose cookie already matches an approved row has that row tied to this sign-in instead of getting a new one, which repairs a tie that failed at sign-in.
 4. The page shows a six-digit code and waits. The code lasts 10 minutes. A repeat request adds a new row and marks the earlier one revoked, in one transaction. If a new code matches another waiting one, Moss makes a new code. Each sign-in can make 5 requests, counted as the rows with its `session_id`, and then the page asks the person to sign in again. The limit is per sign-in, so one browser cannot use up another's.
 5. An approved device shows the same browser and code under **Waiting for you**. The person compares the codes and presses **Codes match, approve**.
-6. The approve request carries the code that was on screen. One update approves the row only if it is still pending, unexpired and has that code. Otherwise the answer is 409 and the page reloads the list.
+6. The approve request carries the code that was on screen. One update approves the row only if it is still pending, unexpired and has that code, and the approving device is still approved. Otherwise the answer is 409 and the page reloads the list.
 7. Moss posts a fixed notice in Main chat naming the new device. `handle_post_link` in `rust-spike/shell/app/src/agents_routes.rs` already posts a notice this way **[main]**.
 
 The code is for a person to compare, and knowing it grants nothing. A Look session sees only its own request, so it cannot copy the code or name of another waiting browser.
@@ -330,7 +330,7 @@ If the probe fails for either action, that action moves to Phase E and its butto
 
 1. After the Talk and ownership checks, and before calling the backend, the handler writes a `started` row. If that write fails, the answer is 503 and the action does not run.
 2. After the backend answers, the handler sets `done`, `failed` or `unknown`. If this second write fails, the row stays `started`, which the page shows as "Result not recorded".
-3. Approve, deny, rename and remove write rows too. A first-device approval names that device as the one that acted. These rows ship in phase 1 with the device routes.
+3. Approve, deny, rename and remove write rows too. A first-device approval names that device as the one that acted. These rows ship in phase 1 with the device routes. The device code is not part of the chat module, so it adds them through `app.record_agent_action`, a function chat's `0382` defines. Code outside chat never writes the table directly.
 4. `GET /api/me/activity` gains `agentActions`. The page shows **Agent actions** above Model calls, as in the mockup, without its Drive filter.
 5. Names come from the current chat, task or space at the time of reading. A deleted item shows its id.
 6. The admin server log keeps its current send and accept notes.

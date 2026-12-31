@@ -130,6 +130,18 @@ describe("approved devices and the agent action list are owner-only", () => {
         ])
       )
     ).rejects.toMatchObject({ code: "42501" });
+
+    await expect(
+      asActor(appClient, admin, (c) =>
+        c.query(
+          `INSERT INTO app.approved_devices
+             (owner_user_id, label, device_kind, token_hash, session_id, state, code, expires_at)
+           VALUES ($1, 'Planted', 'browser', decode(repeat('ab', 32), 'hex'),
+                   gen_random_uuid(), 'pending', '123456', now() + interval '10 minutes')`,
+          [owner]
+        )
+      )
+    ).rejects.toMatchObject({ code: "42501" });
   });
 
   it("lets the app delete neither table and rewrite only an outcome", async () => {

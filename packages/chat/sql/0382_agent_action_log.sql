@@ -55,3 +55,21 @@ USING (
 GRANT SELECT, INSERT ON app.agent_action_log TO jarvis_app_runtime;
 GRANT UPDATE (outcome) ON app.agent_action_log TO jarvis_app_runtime;
 GRANT SELECT ON app.agent_action_log TO jarvis_worker_runtime;
+
+-- The entry point for code outside chat. It adds one finished row for the current actor, and
+-- the policy above still applies to the caller.
+CREATE FUNCTION app.record_agent_action(
+  p_action text, p_target_kind text, p_target_ref text, p_device_id uuid
+)
+RETURNS void
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog
+AS $$
+  INSERT INTO app.agent_action_log
+    (owner_user_id, action, target_kind, target_ref, device_id, outcome)
+  VALUES (app.current_actor_user_id(), p_action, p_target_kind, p_target_ref, p_device_id, 'done')
+$$;
+
+REVOKE ALL ON FUNCTION app.record_agent_action(text, text, text, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.record_agent_action(text, text, text, uuid) TO jarvis_app_runtime;
