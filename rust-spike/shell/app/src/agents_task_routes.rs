@@ -359,6 +359,7 @@ pub async fn handle_get_task(api: &AgentsApi, access: &AccessContext, task_ref: 
     handle_get_task_with(api, access, task_ref).await
 }
 
+#[cfg(test)]
 pub async fn handle_post_space_task(
     api: &AgentsApi,
     access: &AccessContext,
@@ -368,6 +369,7 @@ pub async fn handle_post_space_task(
     handle_post_space_task_with(api, access, space_id, body.map(|Json(b)| b).map_err(|_| ())).await
 }
 
+#[cfg(test)]
 pub async fn handle_post_task_send_back(
     api: &AgentsApi,
     access: &AccessContext,
@@ -434,6 +436,7 @@ pub(crate) async fn handle_get_task_with(
     )
 }
 
+#[cfg(test)]
 pub(crate) async fn handle_post_space_task_with(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,
@@ -573,6 +576,7 @@ pub(crate) async fn handle_post_space_task_with_device(
     )
 }
 
+#[cfg(test)]
 pub(crate) async fn handle_post_task_send_back_with(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,

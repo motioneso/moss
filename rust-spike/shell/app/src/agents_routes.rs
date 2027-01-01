@@ -569,6 +569,7 @@ pub async fn handle_get_thread_messages(
     )
 }
 
+#[cfg(test)]
 pub async fn handle_post_import(
     api: &AgentsApi,
     access: &AccessContext,
@@ -698,6 +699,7 @@ pub async fn handle_post_import_with_device(
     )
 }
 
+#[cfg(test)]
 pub async fn handle_post_import_pause(api: &AgentsApi, access: &AccessContext) -> Response {
     handle_post_import_pause_with_device(api, access, None).await
 }
@@ -779,6 +781,7 @@ pub async fn handle_post_import_pause_with_device(
     json_reply(StatusCode::OK, json!({ "run": import_run_json(&run) }))
 }
 
+#[cfg(test)]
 pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) -> Response {
     handle_post_import_resume_with_device(api, access, None).await
 }
@@ -979,6 +982,7 @@ pub async fn handle_get_import_exports(api: &AgentsApi, access: &AccessContext) 
     json_reply(StatusCode::OK, json!({ "exports": exports }))
 }
 
+#[cfg(test)]
 pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Response {
     handle_get_link_for_level(api, access, Level::Talk).await
 }
@@ -1033,6 +1037,7 @@ pub async fn handle_get_link_for_level(
     )
 }
 
+#[cfg(test)]
 pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Response {
     handle_post_link_with_device(api, access, None).await
 }
@@ -1346,6 +1351,7 @@ pub(crate) async fn load_overview_value(
     ))
 }
 
+#[cfg(test)]
 pub async fn handle_get_overview(api: &AgentsApi, access: &AccessContext) -> Response {
     handle_get_overview_for_level(api, access, Level::Talk).await
 }
@@ -1368,6 +1374,7 @@ pub async fn handle_get_overview_for_level(
     }
 }
 
+#[cfg(test)]
 pub async fn handle_put_space(
     api: &AgentsApi,
     access: &AccessContext,

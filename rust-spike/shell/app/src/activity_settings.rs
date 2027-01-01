@@ -165,6 +165,7 @@ async fn activity(
     )
 }
 
+#[cfg(test)]
 pub async fn read_activity(
     app: &Database,
     access: &AccessContext,

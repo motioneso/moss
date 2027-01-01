@@ -455,6 +455,7 @@ pub(crate) async fn handle_get_artifact_file_with(
     reply
 }
 
+#[cfg(test)]
 pub(crate) async fn handle_post_artifact_reply_with(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,

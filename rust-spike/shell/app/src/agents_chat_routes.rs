@@ -225,6 +225,7 @@ async fn stored_chat_fallback(
     )
 }
 
+#[cfg(test)]
 pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str) -> Response {
     handle_get_chat_for_level(api, access, key, Level::Talk).await
 }
@@ -347,6 +348,7 @@ pub async fn handle_get_chat_for_level(
     )
 }
 
+#[cfg(test)]
 pub async fn handle_post_send(
     api: &AgentsApi,
     access: &AccessContext,
@@ -452,6 +454,7 @@ pub async fn handle_post_send_with_device(
     json_reply(StatusCode::OK, json!({ "sent": true }))
 }
 
+#[cfg(test)]
 pub async fn handle_post_accept(
     api: &AgentsApi,
     access: &AccessContext,

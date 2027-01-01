@@ -225,6 +225,7 @@ pub(crate) async fn handle_get_asks_with(
     )
 }
 
+#[cfg(test)]
 pub(crate) async fn handle_post_ask_answer_with(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,

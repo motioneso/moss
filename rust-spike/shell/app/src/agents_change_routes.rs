@@ -272,6 +272,7 @@ fn change_words(change: &TaskChange) -> (&'static str, &'static str) {
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn handle_task_change(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,
@@ -349,6 +350,7 @@ async fn task_change(
     ))
 }
 
+#[cfg(test)]
 pub(crate) async fn handle_chat_stop(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,
@@ -412,6 +414,7 @@ async fn chat_stop(
     Ok(json_reply(StatusCode::OK, json!({ "stopped": true })))
 }
 
+#[cfg(test)]
 pub(crate) async fn handle_autopilot(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,
