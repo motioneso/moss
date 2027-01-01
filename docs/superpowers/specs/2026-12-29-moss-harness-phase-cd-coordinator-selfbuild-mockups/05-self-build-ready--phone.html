@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-color-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Self-build Ready card with red warning, phone</title>
+    <link rel="stylesheet" href="../2026-12-18-moss-as-agent-harness-design/assets/app.css" />
+    <link rel="stylesheet" href="../2026-12-18-moss-as-agent-harness-design/mockup.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body>
+    <div class="mk-m3">
+      <div class="mk-m3__status">
+        <span>6:16</span>
+        <span class="mk-inline"
+          ><svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M2 20h.01"></path>
+            <path d="M7 20v-4"></path>
+            <path d="M12 20v-8"></path>
+            <path d="M17 20V8"></path>
+            <path d="M22 4v16"></path></svg
+          ><svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 20h.01"></path>
+            <path d="M2 8.82a15 15 0 0 1 20 0"></path>
+            <path d="M5 12.859a10 10 0 0 1 14 0"></path>
+            <path d="M8.5 16.429a5 5 0 0 1 7 0"></path></svg
+          ><svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect width="16" height="10" x="2" y="7" rx="2" ry="2"></rect>
+            <line x1="22" x2="22" y1="11" y2="13"></line>
+            <line x1="6" x2="6" y1="11" y2="13"></line>
+            <line x1="10" x2="10" y1="11" y2="13"></line>
+            <line x1="14" x2="14" y1="11" y2="13"></line></svg
+        ></span>
+      </div>
+      <div class="mk-m3__bar">
+        <button class="mk-m3__ib" type="button" aria-label="Back">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m12 19-7-7 7-7"></path>
+            <path d="M19 12H5"></path>
+          </svg>
+        </button>
+        <div class="mk-m3__title">
+          <span class="mk-m3__titletext">Moss</span>
+          <span class="mk-m3__subtitle">Your main chat</span>
+        </div>
+        <button class="mk-m3__ib" type="button" aria-label="Start voice">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M2 10v3"></path>
+            <path d="M6 6v11"></path>
+            <path d="M10 3v18"></path>
+            <path d="M14 8v7"></path>
+            <path d="M18 5v13"></path>
+            <path d="M22 10v3"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="mk-m3__thread">
+        <div class="mk-m3__card">
+          <div class="cd-card-head">
+            <span class="jds-indicator jds-indicator--ready"
+              ><span class="jds-indicator__dot"></span>Ready</span
+            >
+            <span class="cd-card-meta">MO-19 · Moss</span>
+          </div>
+          <div class="mk-m3__card-title">Extend approval timeout on slow links</div>
+          <div class="mk-m3__card-body">
+            Raises approval timeout to 15 minutes and checks the commit on accept.
+          </div>
+          <div class="cd-diff">
+            <span class="cd-diff__commit">a84f2c1</span>
+            <span>PR #412</span>
+            <span>6 files</span>
+            <span class="cd-diff__add">+142</span>
+            <span class="cd-diff__del">&minus;38</span>
+          </div>
+          <div class="cd-m3-warn" role="alert">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path
+                d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+              ></path>
+              <path d="M12 9v4"></path>
+              <path d="M12 17h.01"></path>
+            </svg>
+            <span>Safety files changed: Approvals and tool limits, Agent control and Accept</span>
+          </div>
+          <p class="cd-downtime">Server restarts briefly to install.</p>
+          <label class="jds-check jds-checkbox cd-ack">
+            <input type="checkbox" />
+            <span class="jds-check__box" aria-hidden="true"
+              ><svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 6 9 17l-5-5"></path></svg
+            ></span>
+            <span>I reviewed the safety file changes</span>
+          </label>
+          <div class="cd-m3-card-actions-start">
+            <button type="button" class="mk-m3__tbtn">Send back</button>
+            <button type="button" class="mk-m3__obtn">Proof</button>
+            <button type="button" class="mk-m3__fbtn cd-m3-fbtn--disabled" disabled>Accept</button>
+          </div>
+        </div>
+      </div>
+      <div class="mk-m3__composer">
+        <div class="mk-m3__field">Message Moss</div>
+        <button class="mk-m3__fab" type="button" aria-label="Talk">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" x2="12" y1="19" y2="22"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </body>
+</html>

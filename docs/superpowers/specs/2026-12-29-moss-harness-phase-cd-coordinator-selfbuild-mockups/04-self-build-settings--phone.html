@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-color-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Self-build switch in admin settings, phone</title>
+    <link rel="stylesheet" href="../2026-12-18-moss-as-agent-harness-design/assets/app.css" />
+    <link rel="stylesheet" href="../2026-12-18-moss-as-agent-harness-design/mockup.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body>
+    <div class="mk-m3">
+      <div class="mk-m3__status">
+        <span>6:16</span>
+        <span class="mk-inline"
+          ><svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M2 20h.01"></path>
+            <path d="M7 20v-4"></path>
+            <path d="M12 20v-8"></path>
+            <path d="M17 20V8"></path>
+            <path d="M22 4v16"></path></svg
+          ><svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 20h.01"></path>
+            <path d="M2 8.82a15 15 0 0 1 20 0"></path>
+            <path d="M5 12.859a10 10 0 0 1 14 0"></path>
+            <path d="M8.5 16.429a5 5 0 0 1 7 0"></path></svg
+          ><svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect width="16" height="10" x="2" y="7" rx="2" ry="2"></rect>
+            <line x1="22" x2="22" y1="11" y2="13"></line>
+            <line x1="6" x2="6" y1="11" y2="13"></line>
+            <line x1="10" x2="10" y1="11" y2="13"></line>
+            <line x1="14" x2="14" y1="11" y2="13"></line></svg
+        ></span>
+      </div>
+      <div class="mk-m3__bar">
+        <button class="mk-m3__ib" type="button" aria-label="Back">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m12 19-7-7 7-7"></path>
+            <path d="M19 12H5"></path>
+          </svg>
+        </button>
+        <div class="mk-m3__title">
+          <span class="mk-m3__titletext">Updates</span>
+          <span class="mk-m3__subtitle">Settings / This server</span>
+        </div>
+      </div>
+      <div class="mk-m3__scroll">
+        <section class="cd-m3-section">
+          <h2 class="cd-m3-section__title">Version</h2>
+          <div class="cd-m3-row">
+            <span class="cd-m3-row__label">Moss 7.2.41</span>
+            <span class="jds-badge jds-badge--forest">Up to date</span>
+          </div>
+          <div class="cd-m3-row">
+            <button type="button" class="mk-m3__obtn">Check now</button>
+          </div>
+        </section>
+        <section class="cd-m3-section">
+          <h2 class="cd-m3-section__title">Self-build</h2>
+          <div class="cd-m3-row">
+            <span class="cd-m3-row__label">Self-build</span>
+            <label class="jds-switch">
+              <input type="checkbox" role="switch" checked />
+              <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
+              <span class="jds-switch__label">On</span>
+            </label>
+          </div>
+          <div class="cd-m3-row cd-m3-row--stack">
+            <label class="cd-m3-row__label" for="sb-space-m">Code space</label>
+            <span class="jds-selectwrap">
+              <select id="sb-space-m" class="jds-select">
+                <option selected>Moss · ~/code/moss</option>
+                <option>Garden planner · ~/code/garden-planner</option>
+              </select>
+              <span class="jds-selectwrap__chev" aria-hidden="true"
+                ><svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6"></path></svg
+              ></span>
+            </span>
+          </div>
+          <div class="cd-m3-row">
+            <span class="cd-m3-row__label">Last run</span>
+            <span class="jds-indicator jds-indicator--ready"
+              ><span class="jds-indicator__dot"></span>MO-18 · 7.2.41 live</span
+            >
+          </div>
+        </section>
+        <section class="cd-m3-section">
+          <h2 class="cd-m3-section__title">Health</h2>
+          <div class="cd-m3-row">
+            <span class="cd-m3-row__label">Running for</span>
+            <span class="cd-m3-row__val">3 hours</span>
+          </div>
+          <div class="cd-m3-row">
+            <span class="cd-m3-row__label">Database</span>
+            <span class="jds-indicator jds-indicator--ready"
+              ><span class="jds-indicator__dot"></span>Working, 420 MB</span
+            >
+          </div>
+        </section>
+      </div>
+    </div>
+  </body>
+</html>
