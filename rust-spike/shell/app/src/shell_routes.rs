@@ -28,10 +28,14 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/api/agents/chats/{key}/stop", post(agents_change_routes::post_chat_stop))
         .route("/api/agents/tasks/{task_ref}/change", post(agents_change_routes::post_task_change))
         .route("/api/agents/spaces/{id}/autopilot", axum::routing::put(agents_change_routes::put_space_autopilot))
-        .route("/api/agents/tasks/{task_ref}", get(agents_task_routes::get_task))
+        .route(
+            "/api/agents/tasks/{task_ref}",
+            get(agents_task_routes::get_task).delete(agents_task_routes::delete_task),
+        )
         .route("/api/agents/tasks/{task_ref}/accept", post(agents_chat_routes::post_accept))
         .route("/api/agents/tasks/{task_ref}/send-back", post(agents_task_routes::post_task_send_back))
         .route("/api/agents/tasks/{task_ref}/evidence", get(agents_artifact_routes::get_evidence))
+        .route("/api/agents/artifacts/{id}", axum::routing::delete(agents_artifact_routes::delete_artifact))
         .route("/api/agents/artifacts/{id}/versions/{v}", get(agents_artifact_routes::get_artifact))
         .route("/api/agents/artifacts/{id}/versions/{v}/files/{name}", get(agents_artifact_routes::get_artifact_file))
         .route("/api/agents/artifacts/{id}/versions/{v}/reply", post(agents_artifact_routes::post_artifact_reply))

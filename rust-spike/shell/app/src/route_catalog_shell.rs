@@ -710,6 +710,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/agents/tasks/{task_ref}",
             "Read an agent task's brief, hold state and notes",
         ),
+        blocked("DELETE", "/api/agents/tasks/{task_ref}", SelfAuthority),
         blocked("POST", "/api/agents/tasks/{task_ref}/accept", SelfAuthority),
         blocked(
             "POST",
@@ -721,6 +722,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/agents/tasks/{task_ref}/evidence",
             "Read an agent task's result summary and which artifact is its proof",
         ),
+        blocked("DELETE", "/api/agents/artifacts/{id}", SelfAuthority),
         read_outside(
             "GET",
             "/api/agents/artifacts/{id}/versions/{v}",

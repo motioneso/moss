@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::time::SystemTime;
 
-pub const SEAM_VERSION: u32 = 2;
+pub const SEAM_VERSION: u32 = 3;
 
 /// Maximum length (in Unicode scalar values) accepted for notes, answers, briefs, and replies.
 pub const MAX_NOTE_CHARS: usize = 1_000;
@@ -784,4 +784,8 @@ pub trait AgentBackend: Send + Sync {
         text: &str,
         block: Option<&str>,
     ) -> Result<(), BackendError>;
+
+    // Version 3 methods.
+    async fn task_delete(&self, owner: &OwnerId, task: &str) -> Result<(), BackendError>;
+    async fn artifact_delete(&self, owner: &OwnerId, id: &str) -> Result<(), BackendError>;
 }

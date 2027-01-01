@@ -306,6 +306,8 @@ impl<'a> Run<'a> {
             "proof" => self.proof().await,
             "autopilot" => self.autopilot().await,
             "close" => self.close().await,
+            "task-delete" => self.task_delete().await,
+            "artifact-delete" => self.artifact_delete().await,
             _ => Err("no such case"),
         }
     }
@@ -800,6 +802,49 @@ impl<'a> Run<'a> {
             );
         }
         Ok(format!("{} Done", made.join(" and ")))
+    }
+
+    async fn task_delete(&self) -> R {
+        let id = self.add("delete").await?;
+        self.backend()
+            .task_delete(&self.owner(), &id)
+            .await
+            .map_err(|_| "the service refused task_delete")?;
+        until!(
+            self,
+            60,
+            "the deleted task is still listed",
+            self.task(&id).await.is_none().then_some(())
+        );
+        Ok(format!("{id} deleted and gone from overview"))
+    }
+
+    async fn artifact_delete(&self) -> R {
+        let folder = self
+            .space()
+            .await?
+            .folder
+            .filter(|f| f.is_dir())
+            .ok_or("the space folder is not here")?;
+        let title = format!("{} artifact", self.nonce);
+        let id = self
+            .svc
+            .publish_scratch_artifact(&folder, &title)
+            .await
+            .map_err(|_| "could not publish a scratch artifact")?;
+        until!(self, 30, "the scratch artifact did not appear", {
+            let ov = self.overview().await?;
+            ov.artifacts.iter().any(|a| a.id == id).then_some(())
+        });
+        self.backend()
+            .artifact_delete(&self.owner(), &id)
+            .await
+            .map_err(|_| "the service refused artifact_delete")?;
+        until!(self, 60, "the deleted artifact is still listed", {
+            let ov = self.overview().await?;
+            ov.artifacts.iter().all(|a| a.id != id).then_some(())
+        });
+        Ok(format!("{id} deleted and gone from overview"))
     }
 }
 

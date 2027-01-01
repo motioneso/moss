@@ -218,6 +218,14 @@ impl AgentBackend for ControlledBackend {
             .artifact_reply(owner, id, version, text, block)
             .await
     }
+    async fn task_delete(&self, owner: &OwnerId, task: &str) -> Result<(), BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.task_delete(owner, task).await
+    }
+    async fn artifact_delete(&self, owner: &OwnerId, id: &str) -> Result<(), BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.artifact_delete(owner, id).await
+    }
 }
 
 struct Fake {
@@ -262,6 +270,28 @@ impl Svc for Fake {
     }
     async fn kept_in(&self, _: &str, _: &Path) -> Result<bool, ()> {
         Ok(self.kept)
+    }
+    async fn publish_scratch_artifact(&self, _: &Path, title: &str) -> Result<String, ()> {
+        let id = format!("probe-art-{}", uuid::Uuid::new_v4().simple());
+        self.backend.inner.add_artifact(
+            Artifact {
+                id: id.clone(),
+                title: title.to_string(),
+                space: SpaceId("s".into()),
+                at: std::time::SystemTime::UNIX_EPOCH,
+                by: "probe".into(),
+                version: 1,
+                machine: None,
+            },
+            Some(Recipe {
+                version: 1,
+                blocks: vec![RecipeBlock {
+                    id: None,
+                    kind: BlockKind::Text { md: "ok".into() },
+                }],
+            }),
+        );
+        Ok(id)
     }
     async fn watch(&self, _: &str) -> Result<Box<dyn Any + Send>, ()> {
         Ok(Box::new(()))

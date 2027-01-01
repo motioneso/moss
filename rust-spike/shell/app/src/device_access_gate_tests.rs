@@ -589,6 +589,16 @@ fn sample_agent_write(method: &str, pattern: &str) -> (&'static str, Option<Valu
         ("POST", "/api/agents/import/resume") => {
             ("/api/agents/import/resume", None, "import_resume")
         }
+        ("DELETE", "/api/agents/tasks/{task_ref}") => (
+            "/api/agents/tasks/AL-3",
+            Some(json!({ "confirmed": true })),
+            "task_delete",
+        ),
+        ("DELETE", "/api/agents/artifacts/{id}") => (
+            "/api/agents/artifacts/proof-1",
+            Some(json!({ "confirmed": true })),
+            "artifact_delete",
+        ),
         _ => panic!(
             "missing sample body for catalog agent write {method} {pattern}; \
              add it to sample_agent_write in device_access_gate_tests.rs"
@@ -1022,12 +1032,13 @@ async fn approved_devices_row17_every_agent_write_in_catalog_logs_one_row_with_d
     let (mut talk, device_id) = gate.approved_browser().await;
 
     let mut writes = catalog_agent_writes();
-    // Order: link first, then import start -> pause -> resume, then everything else.
+    // Order: link first, then import start -> pause -> resume, then writes, then deletes last.
     writes.sort_by_key(|(m, p)| match (m.as_str(), p.as_str()) {
         ("POST", "/api/agents/link") => 0,
         ("POST", "/api/agents/import") => 1,
         ("POST", "/api/agents/import/pause") => 2,
         ("POST", "/api/agents/import/resume") => 3,
+        ("DELETE", _) => 5,
         _ => 4,
     });
 

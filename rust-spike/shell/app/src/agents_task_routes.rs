@@ -31,8 +31,25 @@ use crate::Accounts;
 
 pub(crate) const AGENTS_TASK_ADD: &str = "agents.task_add";
 pub(crate) const AGENTS_SEND_BACK: &str = "agents.send_back";
+pub(crate) const AGENTS_TASK_DELETE: &str = "agents.task_delete";
 
 pub(crate) const UNCERTAIN_REPLY: &str = "No reply from Herdr. Check before you try again.";
+pub(crate) const DELETE_UNCERTAIN_REPLY: &str = "Moss doesn't know if this worked";
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteAgentItemBody {
+    #[serde(default)]
+    pub confirmed: bool,
+}
+
+pub(crate) fn parse_delete_body(body: &[u8]) -> Result<DeleteAgentItemBody, ()> {
+    if body.iter().all(|b| b.is_ascii_whitespace()) {
+        Ok(DeleteAgentItemBody::default())
+    } else {
+        serde_json::from_slice::<DeleteAgentItemBody>(body).map_err(|_| ())
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -195,6 +212,77 @@ pub(crate) trait TaskRouteEnv: Send + Sync {
         _outcome: ActionOutcome,
     ) {
     }
+
+    /// Reads the person's "Ask before deleting" switch. Counts as on when unreadable.
+    async fn ask_before_delete(&self, _access: &AccessContext) -> bool {
+        true
+    }
+}
+
+/// Route environment for delete handlers that also reads the account's `ask_before` switch.
+pub(crate) struct AccountsDeleteEnv {
+    api: AgentsApi,
+    modules: crate::modules::Slot,
+}
+
+impl AccountsDeleteEnv {
+    pub(crate) fn from_accounts(accounts: &Accounts) -> Self {
+        Self {
+            api: AgentsApi::from_accounts(accounts),
+            modules: accounts.modules.clone(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TaskRouteEnv for AccountsDeleteEnv {
+    async fn linked_owner(&self, access: &AccessContext) -> Result<Option<Uuid>, Response> {
+        self.api.linked_owner(access).await
+    }
+
+    async fn backend(&self) -> Option<Arc<dyn AgentBackend>> {
+        self.api.backend().await
+    }
+
+    async fn log_event(&self, access: &AccessContext, action: &str, metadata: Value) {
+        self.api.log_event(access, action, metadata).await
+    }
+
+    async fn start_action(
+        &self,
+        access: &AccessContext,
+        action: AgentAction,
+        target: Option<(ActionTargetKind, &str)>,
+        device_id: Option<Uuid>,
+    ) -> Result<Option<Uuid>, Response> {
+        self.api
+            .start_action(access, action, target, device_id)
+            .await
+    }
+
+    async fn finish_action(
+        &self,
+        access: &AccessContext,
+        action_id: Option<Uuid>,
+        outcome: ActionOutcome,
+    ) {
+        self.api.finish_action(access, action_id, outcome).await
+    }
+
+    async fn ask_before_delete(&self, access: &AccessContext) -> bool {
+        let app = self
+            .modules
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|m| m.application.clone()));
+        let Some(app) = app else {
+            return true;
+        };
+        let access = access.clone();
+        tokio::task::spawn_blocking(move || app.installer.ask_before(&access).delete)
+            .await
+            .unwrap_or(true)
+    }
 }
 
 #[async_trait::async_trait]
@@ -314,6 +402,117 @@ pub async fn get_task(
     Path(task_ref): Path<String>,
 ) -> Response {
     handle_get_task(&AgentsApi::from_accounts(&accounts), &access, &task_ref).await
+}
+
+pub async fn delete_task(
+    State(accounts): State<Arc<Accounts>>,
+    Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
+    Path(task_ref): Path<String>,
+    body: Bytes,
+) -> Response {
+    handle_delete_task_with_device(
+        &AccountsDeleteEnv::from_accounts(&accounts),
+        &access,
+        &task_ref,
+        parse_delete_body(&body),
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
+}
+
+pub(crate) async fn handle_delete_task_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    task_ref: &str,
+    body: Result<DeleteAgentItemBody, ()>,
+    device_id: Option<Uuid>,
+) -> Response {
+    let owner = match require_owner(env, access).await {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+    let Ok(body) = body else {
+        return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
+    };
+    let task_ref = task_ref.trim();
+    if task_ref.is_empty() {
+        return err_reply(StatusCode::BAD_REQUEST, "Task reference is required");
+    }
+    let Some(backend) = env.backend().await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
+    };
+    let overview = match backend.overview(&OwnerId(owner)).await {
+        Ok(ov) => ov,
+        Err(err) => return overview_error_reply(err),
+    };
+    let Some(task) = overview.tasks.iter().find(|t| t.reference == task_ref) else {
+        return err_reply(StatusCode::NOT_FOUND, "Task not found");
+    };
+    if task.status == Status::Working || task.agent_running {
+        return json_reply(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "Stop this task's agent before deleting it",
+                "code": "stop_first",
+            }),
+        );
+    }
+    if env.ask_before_delete(access).await && !body.confirmed {
+        return json_reply(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "Confirm before deleting this task",
+                "code": "confirm_first",
+            }),
+        );
+    }
+    let action_id = match env
+        .start_action(
+            access,
+            AgentAction::TaskDelete,
+            Some((ActionTargetKind::Task, task_ref)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+    let result = backend.task_delete(&OwnerId(owner), task_ref).await;
+    let outcome = match &result {
+        Ok(()) => ActionOutcome::Done,
+        Err(err) => backend_action_outcome(err),
+    };
+    env.finish_action(access, action_id, outcome).await;
+    match result {
+        Ok(()) => {
+            env.log_event(
+                access,
+                AGENTS_TASK_DELETE,
+                json!({ "space_id": task.space.0 }),
+            )
+            .await;
+            json_reply(StatusCode::OK, json!({ "ok": true }))
+        }
+        Err(BackendError::WrongOwner) => err_reply(
+            StatusCode::FORBIDDEN,
+            "Only the linked account can access agents",
+        ),
+        Err(BackendError::NotLinked | BackendError::NotFound) => {
+            err_reply(StatusCode::NOT_FOUND, "Task not found")
+        }
+        Err(BackendError::Down | BackendError::WrongVersion(_)) => {
+            err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable")
+        }
+        Err(BackendError::Uncertain) => {
+            err_reply(StatusCode::GATEWAY_TIMEOUT, DELETE_UNCERTAIN_REPLY)
+        }
+        Err(BackendError::Refused(_)) => err_reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "herdr could not delete this task",
+        ),
+    }
 }
 
 pub async fn post_space_task(
@@ -902,6 +1101,16 @@ pub(crate) mod tests {
             self.inner
                 .artifact_reply(owner, id, version, text, block)
                 .await
+        }
+
+        async fn task_delete(&self, owner: &OwnerId, task: &str) -> Result<(), BackendError> {
+            self.backend_calls.fetch_add(1, Ordering::SeqCst);
+            self.inner.task_delete(owner, task).await
+        }
+
+        async fn artifact_delete(&self, owner: &OwnerId, id: &str) -> Result<(), BackendError> {
+            self.backend_calls.fetch_add(1, Ordering::SeqCst);
+            self.inner.artifact_delete(owner, id).await
         }
     }
 
@@ -1583,5 +1792,198 @@ pub(crate) mod tests {
         assert!(!raw_log.contains("Secret task title"));
         assert!(!raw_log.contains("Secret brief body"));
         assert!(!raw_log.contains("Secret send-back note"));
+    }
+
+    struct DeleteTestEnv {
+        owner: Uuid,
+        backend: Arc<FakeBackend>,
+        ask_before: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl TaskRouteEnv for DeleteTestEnv {
+        async fn linked_owner(&self, _access: &AccessContext) -> Result<Option<Uuid>, Response> {
+            Ok(Some(self.owner))
+        }
+        async fn backend(&self) -> Option<Arc<dyn AgentBackend>> {
+            Some(self.backend.clone())
+        }
+        async fn log_event(&self, _access: &AccessContext, _action: &str, _metadata: Value) {}
+        async fn ask_before_delete(&self, _access: &AccessContext) -> bool {
+            self.ask_before
+        }
+    }
+
+    /// Spec §9.2 Test 18: delete without `confirmed` deletes nothing while the switch is on,
+    /// succeeds when confirmed or when the switch is off, and refuses working tasks with stop_first.
+    #[tokio::test]
+    async fn test_18_task_delete_respects_ask_before_switch_stop_first_and_uncertain() {
+        let owner = Uuid::new_v4();
+        let access = AccessContext::new(owner, "del-owner");
+        let other = AccessContext::new(Uuid::new_v4(), "del-other");
+        let mut overview = Overview {
+            machines: vec![],
+            spaces: vec![Space {
+                id: SpaceId("alpha".into()),
+                name: "Alpha".into(),
+                machine: "m1".into(),
+                coordinator: Some(ChatKey("p:alpha".into())),
+                folder: None,
+                coordinator_running: false,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
+            }],
+            tasks: vec![
+                Task {
+                    reference: "AL-1".into(),
+                    title: "Idle task".into(),
+                    space: SpaceId("alpha".into()),
+                    status: Status::ToDo,
+                    status_line: None,
+                    progress: None,
+                    needs: None,
+                    chat: Some(ChatKey("AL-1/worker".into())),
+                    agent_running: false,
+                    updated_at: None,
+                    done_at: None,
+                    summary: None,
+                },
+                Task {
+                    reference: "AL-2".into(),
+                    title: "Working task".into(),
+                    space: SpaceId("alpha".into()),
+                    status: Status::Working,
+                    status_line: None,
+                    progress: None,
+                    needs: None,
+                    chat: Some(ChatKey("AL-2/worker".into())),
+                    agent_running: true,
+                    updated_at: None,
+                    done_at: None,
+                    summary: None,
+                },
+                Task {
+                    reference: "AL-3".into(),
+                    title: "Second idle task".into(),
+                    space: SpaceId("alpha".into()),
+                    status: Status::Done,
+                    status_line: None,
+                    progress: None,
+                    needs: None,
+                    chat: None,
+                    agent_running: false,
+                    updated_at: None,
+                    done_at: None,
+                    summary: None,
+                },
+            ],
+            artifacts: vec![],
+        };
+        let fake = Arc::new(FakeBackend::new(OwnerId(owner), overview.clone(), vec![]));
+        let env_on = DeleteTestEnv {
+            owner,
+            backend: fake.clone(),
+            ask_before: true,
+        };
+
+        // Other account gets 403.
+        let (st, _) = read_json(
+            handle_delete_task_with_device(
+                &env_on,
+                &other,
+                "AL-1",
+                Ok(DeleteAgentItemBody { confirmed: true }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert!(fake.deleted_tasks().is_empty());
+
+        // Working task gets 409 stop_first even with confirmed: true.
+        let (st, body) = read_json(
+            handle_delete_task_with_device(
+                &env_on,
+                &access,
+                "AL-2",
+                Ok(DeleteAgentItemBody { confirmed: true }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert_eq!(body["code"], "stop_first");
+        assert!(fake.deleted_tasks().is_empty());
+
+        // Switch on + unconfirmed -> 409 confirm_first, nothing deleted.
+        let (st, body) = read_json(
+            handle_delete_task_with_device(
+                &env_on,
+                &access,
+                "AL-1",
+                Ok(DeleteAgentItemBody { confirmed: false }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert_eq!(body["code"], "confirm_first");
+        assert!(fake.deleted_tasks().is_empty());
+
+        // Uncertain -> 504 with exact spec message, never repeated.
+        fake.fail_next(BackendError::Uncertain);
+        let (st, body) = read_json(
+            handle_delete_task_with_device(
+                &env_on,
+                &access,
+                "AL-1",
+                Ok(DeleteAgentItemBody { confirmed: true }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(body["error"], DELETE_UNCERTAIN_REPLY);
+        assert!(fake.deleted_tasks().is_empty());
+
+        // Switch on + confirmed -> 200 and deleted.
+        let (st, _) = read_json(
+            handle_delete_task_with_device(
+                &env_on,
+                &access,
+                "AL-1",
+                Ok(DeleteAgentItemBody { confirmed: true }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(fake.deleted_tasks(), vec!["AL-1"]);
+
+        // Switch off + unconfirmed -> 200 and deleted without confirmation.
+        let env_off = DeleteTestEnv {
+            owner,
+            backend: fake.clone(),
+            ask_before: false,
+        };
+        let (st, _) = read_json(
+            handle_delete_task_with_device(
+                &env_off,
+                &access,
+                "AL-3",
+                Ok(DeleteAgentItemBody { confirmed: false }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(fake.deleted_tasks(), vec!["AL-1", "AL-3"]);
+        let _ = &mut overview;
     }
 }
