@@ -1054,5 +1054,59 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(env.backend.deleted_artifacts(), vec![ID]);
+
+        // Duplicate artifact id across machines -> 404, nothing deleted.
+        let (st, _) = read_json(
+            handle_delete_artifact_with_device(
+                env.as_ref(),
+                &access,
+                "twice",
+                Ok(DeleteAgentItemBody { confirmed: true }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        assert_eq!(env.backend.deleted_artifacts(), vec![ID]);
+
+        // Switch off -> unconfirmed delete succeeds (200).
+        struct AskOffEnv {
+            owner: Uuid,
+            backend: Arc<FakeBackend>,
+        }
+        #[async_trait::async_trait]
+        impl TaskRouteEnv for AskOffEnv {
+            async fn linked_owner(
+                &self,
+                _access: &AccessContext,
+            ) -> Result<Option<Uuid>, Response> {
+                Ok(Some(self.owner))
+            }
+            async fn backend(&self) -> Option<Arc<dyn AgentBackend>> {
+                Some(self.backend.clone())
+            }
+            async fn log_event(&self, _access: &AccessContext, _action: &str, _metadata: Value) {}
+            async fn ask_before_delete(&self, _access: &AccessContext) -> bool {
+                false
+            }
+        }
+        let off_env = AskOffEnv {
+            owner: env.owner,
+            backend: env.backend.clone(),
+        };
+        let (st, _) = read_json(
+            handle_delete_artifact_with_device(
+                &off_env,
+                &access,
+                "page-only",
+                Ok(DeleteAgentItemBody { confirmed: false }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(env.backend.deleted_artifacts(), vec![ID, "page-only"]);
     }
 }

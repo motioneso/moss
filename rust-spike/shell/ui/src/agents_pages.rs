@@ -934,11 +934,13 @@ fn SpaceDetailView(
     let send_back_target = RwSignal::new(None::<AgentTaskInfo>);
     let delete_art_confirm = RwSignal::new(None::<AgentArtifactInfo>);
     let delete_art_busy = RwSignal::new(false);
-    let delete_art_uncertain = RwSignal::new(false);
+    let delete_art_uncertain = RwSignal::new(HashSet::<String>::new());
     let delete_art_error = RwSignal::new(None::<String>);
 
     let run_delete_artifact = move |art: AgentArtifactInfo, confirmed: bool| {
-        if delete_art_busy.get_untracked() || delete_art_uncertain.get_untracked() {
+        if delete_art_busy.get_untracked()
+            || delete_art_uncertain.with_untracked(|s| s.contains(&art.id))
+        {
             return;
         }
         delete_art_error.set(None);
@@ -955,7 +957,9 @@ fn SpaceDetailView(
                 }
                 DeleteOutcome::Error(err) => {
                     if err.uncertain {
-                        let _ = delete_art_uncertain.try_set(true);
+                        let _ = delete_art_uncertain.try_update(|s| {
+                            s.insert(id.clone());
+                        });
                         let _ = on_refresh.try_run(());
                     }
                     let _ = delete_art_error.try_set(Some(err.message));
@@ -1426,18 +1430,25 @@ fn SpaceDetailView(
                                                                     }}
                                                                 </span>
                                                             </div>
-                                                            {can_write.then(|| view! {
-                                                                <div class="jds-rows__actions">
-                                                                    <button
-                                                                        type="button"
-                                                                        class="jds-btn jds-btn--quiet jds-btn--sm"
-                                                                        data-action="delete-artifact"
-                                                                        disabled=move || delete_art_busy.get() || delete_art_uncertain.get()
-                                                                        on:click=move |_| run_delete_artifact(art_for_del.clone(), false)
-                                                                    >
-                                                                        "Delete"
-                                                                    </button>
-                                                                </div>
+                                                            {can_write.then(|| {
+                                                                let id_for_dis = art.id.clone();
+                                                                view! {
+                                                                    <div class="jds-rows__actions">
+                                                                        <button
+                                                                            type="button"
+                                                                            class="jds-btn jds-btn--quiet jds-btn--sm"
+                                                                            data-action="delete-artifact"
+                                                                            disabled=move || {
+                                                                                delete_art_busy.get()
+                                                                                    || delete_art_uncertain
+                                                                                        .with(|s| s.contains(&id_for_dis))
+                                                                            }
+                                                                            on:click=move |_| run_delete_artifact(art_for_del.clone(), false)
+                                                                        >
+                                                                            "Delete"
+                                                                        </button>
+                                                                    </div>
+                                                                }
                                                             })}
                                                         </li>
                                                     }
@@ -1523,16 +1534,22 @@ fn SpaceDetailView(
                 }
                 delete_art_confirm.get().map(|art| {
                     let confirmed_art = art.clone();
+                    let unc_id = art.id.clone();
+                    let close_id = art.id.clone();
                     view! {
                         <DeleteArtifactDialog
                             artifact=art
                             busy=delete_art_busy
-                            uncertain=delete_art_uncertain
+                            uncertain=Signal::derive(move || {
+                                delete_art_uncertain.with(|s| s.contains(&unc_id))
+                            })
                             error=delete_art_error
                             on_confirm=Callback::new(move |_| run_delete_artifact(confirmed_art.clone(), true))
                             on_close=Callback::new(move |_| {
                                 delete_art_confirm.set(None);
-                                delete_art_error.set(None);
+                                if !delete_art_uncertain.with_untracked(|s| s.contains(&close_id)) {
+                                    delete_art_error.set(None);
+                                }
                             })
                         />
                     }

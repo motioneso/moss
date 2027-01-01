@@ -230,8 +230,9 @@ const COMMON: [Control; 7] = [
 const SHOWN: usize = 3;
 
 /// Splits a task's controls into the buttons on show and the ones under More.
+/// `Control::Delete` always stays under More, even when few controls are offered.
 pub fn split_controls(all: Vec<Control>) -> (Vec<Control>, Vec<Control>) {
-    if all.len() <= SHOWN {
+    if all.len() <= SHOWN && !all.contains(&Control::Delete) {
         return (all, Vec::new());
     }
     let shown: Vec<Control> = COMMON
@@ -741,7 +742,12 @@ mod tests {
                     assert!(shown.contains(control) != more.contains(control), "{case}");
                 }
                 assert!(shown.len() <= SHOWN, "{case}");
-                assert_eq!(more.is_empty(), all.len() <= SHOWN, "{case}");
+                assert!(!shown.contains(&Control::Delete), "{case}");
+                assert_eq!(
+                    more.is_empty(),
+                    all.len() <= SHOWN && !all.contains(&Control::Delete),
+                    "{case}"
+                );
                 if all.contains(&Control::Stop) {
                     assert!(shown.contains(&Control::Stop), "{case}");
                 }

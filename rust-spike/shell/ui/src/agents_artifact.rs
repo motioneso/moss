@@ -232,7 +232,7 @@ pub fn artifact_delete_prompt(title: &str, version: u32) -> String {
 pub fn DeleteArtifactDialog(
     artifact: AgentArtifactInfo,
     busy: RwSignal<bool>,
-    uncertain: RwSignal<bool>,
+    uncertain: Signal<bool>,
     error: RwSignal<Option<String>>,
     on_confirm: Callback<()>,
     on_close: Callback<()>,
@@ -1417,12 +1417,14 @@ pub fn ArtifactViewer(
                     <DeleteArtifactDialog
                         artifact=art
                         busy=delete_busy
-                        uncertain=delete_uncertain
+                        uncertain=Signal::derive(move || delete_uncertain.get())
                         error=delete_error
                         on_confirm=Callback::new(move |_| run_delete(confirmed_art.clone(), true))
                         on_close=Callback::new(move |_| {
                             delete_confirm.set(None);
-                            delete_error.set(None);
+                            if !delete_uncertain.get_untracked() {
+                                delete_error.set(None);
+                            }
                         })
                     />
                 }
