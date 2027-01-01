@@ -169,6 +169,22 @@ pub struct OwnerId(pub uuid::Uuid);
 pub struct NewTask {
     pub title: String,
     pub brief: String,
+    /// The model the task's agent should run on. Send it only to a backend that
+    /// answers `applies_routing_plan` with true.
+    pub routing: Option<SpawnRoutingPlan>,
+}
+
+/// The router's pick for a new task's agent. Ids and labels only, never a credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpawnRoutingPlan {
+    pub agent_kind: String,
+    pub route_id: uuid::Uuid,
+    pub provider_model_id: String,
+    pub effort: Option<String>,
+    pub privacy_class: String,
+    pub receipt_id: uuid::Uuid,
+    /// The pick for the task's reviewer, preferably from another model family.
+    pub reviewer: Option<Box<SpawnRoutingPlan>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -697,6 +713,11 @@ pub trait AgentBackend: Send + Sync {
         task: &str,
         comment: Option<&str>,
     ) -> Result<(), BackendError>;
+
+    /// True when the service starts a task's agent on the plan it is given.
+    async fn applies_routing_plan(&self) -> bool {
+        false
+    }
 
     // Version 2 methods.
     async fn task_show(&self, owner: &OwnerId, task: &str) -> Result<TaskDetail, BackendError>;

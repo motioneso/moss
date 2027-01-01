@@ -37,6 +37,8 @@ struct State {
     artifact_files: HashMap<(String, u32, String), Vec<u8>>,
     artifact_replies: Vec<(String, u32, String, Option<String>)>,
     next_task_seq: u32,
+    applies_routing: bool,
+    added_plans: Vec<Option<SpawnRoutingPlan>>,
     next_error: Option<BackendError>,
 }
 
@@ -84,6 +86,8 @@ impl FakeBackend {
                 artifact_files: HashMap::new(),
                 artifact_replies: vec![],
                 next_task_seq: 1,
+                applies_routing: false,
+                added_plans: vec![],
                 next_error: None,
             }),
             tx,
@@ -174,6 +178,15 @@ impl FakeBackend {
     /// `task_mutate`, `stop`, `answer_ask`, `set_autopilot`, `artifact_reply`) to fail once.
     pub fn fail_next(&self, err: BackendError) {
         self.state.lock().unwrap().next_error = Some(err);
+    }
+
+    pub fn set_applies_routing_plan(&self, on: bool) {
+        self.state.lock().unwrap().applies_routing = on;
+    }
+
+    /// The plan of every task added, in order.
+    pub fn added_plans(&self) -> Vec<Option<SpawnRoutingPlan>> {
+        self.state.lock().unwrap().added_plans.clone()
     }
 
     pub fn sent(&self) -> Vec<(ChatKey, String)> {
@@ -312,6 +325,10 @@ impl AgentBackend for FakeBackend {
         })
     }
 
+    async fn applies_routing_plan(&self) -> bool {
+        self.state.lock().unwrap().applies_routing
+    }
+
     async fn task_add(
         &self,
         owner: &OwnerId,
@@ -337,6 +354,7 @@ impl AgentBackend for FakeBackend {
         if !st.overview.spaces.iter().any(|s| s.id == *space) {
             return Err(BackendError::NotFound);
         }
+        st.added_plans.push(new.routing.clone());
         let seq = st.next_task_seq;
         st.next_task_seq += 1;
         let reference = format!("T-new-{seq}");

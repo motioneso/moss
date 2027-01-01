@@ -48,7 +48,10 @@ impl Admin {
 }
 
 pub fn routes(admin: Arc<Admin>) -> Router {
-    crate::module_lifecycle::resume_pending(admin.clone());
+    // An updater's trial must not continue an interrupted module change.
+    if crate::trial::data_copy().is_none() {
+        crate::module_lifecycle::resume_pending(admin.clone());
+    }
     Router::new()
         .route("/api/modules", get(list))
         .route("/api/modules/plan", post(plan))
