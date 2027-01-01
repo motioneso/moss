@@ -97,6 +97,25 @@ fn field(body: &Bytes, name: &str) -> Result<String, DeviceError> {
         .ok_or_else(|| ApiError::http(400, format!("{name} is required")).into())
 }
 
+/// Whether agents on this server are boxed in. False when the runner does not box in its own
+/// agents, when a linked Herdr service exists (Moss does not box in linked Herdr agents), or
+/// when the server cannot tell.
+async fn agents_boxed(
+    database: &Database,
+    access: &AccessContext,
+    runner: Option<&std::path::Path>,
+) -> bool {
+    if !runner_config::agents_boxed(runner) {
+        return false;
+    }
+    let Ok(cx) = DataContext::open(database, access).await else {
+        return false;
+    };
+    let linked = moss_chat_store::agents::link_owner(cx.db()).await;
+    let _ = cx.commit().await;
+    matches!(linked, Ok(None))
+}
+
 async fn list(
     State(p): Shared,
     Extension(access): Extension<AccessContext>,
@@ -121,12 +140,13 @@ async fn list(
             })
         })
         .collect();
+    let boxed = agents_boxed(&p.app, &access, runner.0.as_deref()).await;
     Ok(json_reply(
         200,
         &json!({
             "level": level.as_str(),
             "devices": found,
-            "agentsBoxed": runner_config::agents_boxed(runner.0.as_deref()),
+            "agentsBoxed": boxed,
         }),
     ))
 }
