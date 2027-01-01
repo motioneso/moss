@@ -80,7 +80,7 @@ async fn gate() -> Gate {
     let network =
         moss_network::web::Network::new(platform.clone(), config, PathBuf::from("network.json"))
             .unwrap();
-    let app = moss_network::web::router(network, super::routes(platform.clone()), ".".into());
+    let app = moss_network::web::router(network, super::routes(platform.clone(), None), ".".into());
     Gate {
         root,
         platform,
@@ -270,6 +270,23 @@ impl Gate {
             .collect()
     }
 
+    /// The device notices in the person's Main chat, oldest first.
+    async fn notices(&self, user: Uuid) -> Vec<String> {
+        self.root
+            .query(
+                "SELECT body FROM app.chat_messages \
+                  WHERE owner_user_id = $1 \
+                    AND model_metadata->'origin'->>'kind' = 'device_approved' \
+                  ORDER BY created_at, id",
+                &[&user],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get(0))
+            .collect()
+    }
+
     async fn count(&self, sql: &str, id: Uuid) -> i64 {
         self.root.query_one(sql, &[&id]).await.unwrap().get(0)
     }
@@ -287,6 +304,26 @@ fn text(value: &Value) -> String {
 fn state_of(rows: &[(Uuid, String, Option<Uuid>, String)], id: &str) -> String {
     let id = Uuid::parse_str(id).unwrap();
     rows.iter().find(|r| r.0 == id).unwrap().1.clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
+async fn approved_devices_a_new_device_is_announced_once_without_its_code() {
+    let gate = gate().await;
+    let (user, email) = gate.person(false).await;
+    let mut talk = gate.first(&email).await;
+    let (_, id, code) = gate.waiting(&email).await;
+    assert_eq!(gate.notices(user).await.len(), 1, "the first device");
+
+    assert_eq!(gate.approve(&mut talk, &id, &code).await.0, 200);
+    let notices = gate.notices(user).await;
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert!(notices[1].contains("Android app"), "{notices:?}");
+    assert!(notices.iter().all(|n| !n.contains(&code)), "{notices:?}");
+
+    // Asking again from an approved browser repairs its tie and adds nothing.
+    assert_eq!(gate.ask(&mut talk).await.1["state"], "approved");
+    assert_eq!(gate.notices(user).await.len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -670,7 +707,7 @@ async fn approved_devices_server_command_approves_a_waiting_request() {
     let found = devices::approve_by_server_command(platform, &email, &code)
         .await
         .unwrap();
-    assert_eq!(found.as_deref(), Some("Android app"));
+    assert_eq!(found, Some((user, "Android app".into())));
     assert_eq!(gate.level(&mut locked_out).await, "talk");
     let logged = "SELECT count(*) FROM app.agent_action_log \
                    WHERE owner_user_id = $1 AND action = 'device_approve' AND device_id IS NULL";

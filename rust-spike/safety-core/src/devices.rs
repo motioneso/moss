@@ -370,6 +370,8 @@ pub struct Requested {
     /// Empty when the browser is approved.
     pub code: Option<String>,
     pub expires_at: Option<DateTime<Utc>>,
+    /// The name of a device this request approved for the first time.
+    pub newly_approved: Option<String>,
 }
 
 /// The checks a request passes before anything is written.
@@ -438,6 +440,7 @@ pub async fn apply_request(
             id: row.get(0),
             code: None,
             expires_at: None,
+            newly_approved: None,
         });
     }
 
@@ -473,6 +476,7 @@ pub async fn apply_request(
                 id,
                 code: None,
                 expires_at: None,
+                newly_approved: Some(plan.label),
             });
         }
     }
@@ -506,6 +510,7 @@ pub async fn apply_request(
                     id: row.get(0),
                     code: Some(code),
                     expires_at: Some(expires_at),
+                    newly_approved: None,
                 });
             }
             Err(error) if violates(&error, "approved_devices_pending_code") => {
@@ -572,34 +577,36 @@ pub async fn cancel_request(
 
 // ----- Deciding, renaming, removing -----
 
-/// Approves a waiting request that still has the code the person compared.
+/// Approves a waiting request that still has the code the person compared. It returns the
+/// approved device's name.
 pub async fn approve(
     platform: &Platform,
     talker: Talker,
     actor: Uuid,
     id: Uuid,
     code: &str,
-) -> Result<(), DeviceError> {
+) -> Result<String, DeviceError> {
     let cx = open(platform, actor).await?;
     let changed = cx
         .db()
-        .execute(
+        .query_opt(
             "UPDATE app.approved_devices \
                 SET state = 'approved', code = NULL, expires_at = NULL, approved_at = now(), \
                     approved_via = 'approved_device', approved_by_device_id = $4 \
               WHERE id = $1 AND owner_user_id = $2 AND state = 'pending' \
                 AND code = $3 AND expires_at > now() \
                 AND EXISTS (SELECT 1 FROM app.approved_devices approver \
-                             WHERE approver.id = $4 AND approver.state = 'approved' FOR SHARE)",
+                             WHERE approver.id = $4 AND approver.state = 'approved' FOR SHARE) \
+              RETURNING label",
             &[&id, &actor, &code, &talker.device_id],
         )
         .await?;
-    if changed == 0 {
+    let Some(row) = changed else {
         return Err(WRONG_CODE);
-    }
+    };
     record(&cx, "device_approve", id, Some(talker.device_id)).await?;
     cx.commit().await?;
-    Ok(())
+    Ok(row.get(0))
 }
 
 /// Turns a waiting request down.
@@ -697,12 +704,12 @@ pub async fn remove(
 }
 
 /// The server command's approval, for an account with no approved device left. It returns the
-/// device's name, or nothing when no account or waiting request matches.
+/// account and the device's name, or nothing when no account or waiting request matches.
 pub async fn approve_by_server_command(
     platform: &Platform,
     email: &str,
     code: &str,
-) -> Result<Option<String>, ApiError> {
+) -> Result<Option<(Uuid, String)>, ApiError> {
     let Some(user) = auth::user_id_by_email(&platform.auth, email).await? else {
         return Ok(None);
     };
@@ -724,7 +731,7 @@ pub async fn approve_by_server_command(
     };
     record(&cx, "device_approve", row.get(0), None).await?;
     cx.commit().await?;
-    Ok(Some(row.get(1)))
+    Ok(Some((user, row.get(1))))
 }
 
 // ----- Lists -----

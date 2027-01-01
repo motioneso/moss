@@ -1,7 +1,8 @@
 //! You / Devices: the actor's approved devices, and the admin's read-only list of everyone's.
 //!
 //! Every rule lives in [`safety_core::devices`]. No reply carries a token, a hash or a sign-in id.
-//! Approving, denying, renaming and removing need an approved device.
+//! Approving, denying, renaming and removing need an approved device. Each newly approved device
+//! is announced in the owner's Main chat.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,18 +17,23 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use moss_network::config::Config;
 use safety_core::access::AccessContext;
 use safety_core::admin::admin_context;
+use safety_core::db::{DataContext, Database};
 use safety_core::devices::{self, DeviceError};
 use safety_core::error::{json_reply, ApiError};
 use safety_core::http::Platform;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::instance;
+use crate::{instance, runner_config};
+
+/// The chat runner's folder, which says whether this server boxes in agents.
+#[derive(Clone)]
+struct Runner(Option<PathBuf>);
 
 type Shared = State<Arc<Platform>>;
 type Reply = Result<Response, DeviceError>;
 
-pub fn routes(platform: Arc<Platform>) -> Router {
+pub fn routes(platform: Arc<Platform>, runner: Option<PathBuf>) -> Router {
     Router::new()
         .route("/api/me/devices", get(list))
         .route("/api/me/devices/request", post(request).delete(cancel))
@@ -35,7 +41,40 @@ pub fn routes(platform: Arc<Platform>) -> Router {
         .route("/api/me/devices/{id}/deny", post(deny))
         .route("/api/me/devices/{id}", patch(rename).delete(remove))
         .route("/api/admin/approved-devices", get(everyone))
+        .layer(Extension(Runner(runner)))
         .with_state(platform)
+}
+
+/// Says in Main chat that a device was approved. The approval stands when this fails.
+async fn announce(database: &Database, actor: Uuid, label: &str) {
+    let written = async {
+        let access = AccessContext::new(actor, format!("device-notice:{}", Uuid::new_v4()));
+        let cx = DataContext::open(database, &access).await.ok()?;
+        let main = moss_chat_store::ensure_main(cx.db()).await.ok()?;
+        moss_chat_store::insert_assistant_message(
+            cx.db(),
+            main,
+            Uuid::new_v4(),
+            &notice_text(label),
+            Some(&json!({ "origin": { "version": 1, "kind": "device_approved" } })),
+            None,
+        )
+        .await
+        .ok()?;
+        cx.commit().await.ok()
+    }
+    .await;
+    if written.is_none() {
+        safety_core::diag::step("devices", "notice_failed");
+    }
+}
+
+/// `label` is one of [`devices::device_label`]'s fixed names, never the browser's own text.
+fn notice_text(label: &str) -> String {
+    format!(
+        "A new device was approved: {label}. If that was not you, remove it under \
+         Settings, Devices, and change your password."
+    )
 }
 
 fn stamp(at: Option<DateTime<Utc>>) -> Option<String> {
@@ -61,6 +100,7 @@ fn field(body: &Bytes, name: &str) -> Result<String, DeviceError> {
 async fn list(
     State(p): Shared,
     Extension(access): Extension<AccessContext>,
+    Extension(runner): Extension<Runner>,
     headers: HeaderMap,
 ) -> Reply {
     let (level, found) = devices::list(&p, &headers, access.actor_user_id()).await?;
@@ -83,7 +123,11 @@ async fn list(
         .collect();
     Ok(json_reply(
         200,
-        &json!({ "level": level.as_str(), "devices": found }),
+        &json!({
+            "level": level.as_str(),
+            "devices": found,
+            "agentsBoxed": runner_config::agents_boxed(runner.0.as_deref()),
+        }),
     ))
 }
 
@@ -94,6 +138,9 @@ async fn request(
 ) -> Reply {
     let plan = devices::plan_request(&p, &headers, access.actor_user_id()).await?;
     let asked = devices::apply_request(&p, plan).await?;
+    if let Some(label) = &asked.newly_approved {
+        announce(&p.app, access.actor_user_id(), label).await;
+    }
     let state = if asked.code.is_some() {
         "pending"
     } else {
@@ -129,7 +176,8 @@ async fn approve(
     let actor = access.actor_user_id();
     let talker = devices::talker(&p, &headers, actor).await?;
     let code = field(&body, "code")?;
-    devices::approve(&p, talker, actor, device_id(&id)?, &code).await?;
+    let label = devices::approve(&p, talker, actor, device_id(&id)?, &code).await?;
+    announce(&p.app, actor, &label).await;
     Ok(done())
 }
 
@@ -234,7 +282,8 @@ pub fn run_cli(raw: Vec<String>) -> Result<(), String> {
             .await
             .map_err(|_| "Cannot approve the device. Check the database".to_owned())?;
         match approved {
-            Some(label) => {
+            Some((user, label)) => {
+                announce(&platform.app, user, &label).await;
                 println!("Approved: {label}");
                 Ok(())
             }

@@ -116,6 +116,21 @@ pub fn local_sockets_closed(runner_root: Option<&std::path::Path>) -> bool {
     }
 }
 
+const BOUNDARY_FILE: &str = "runner.boundary";
+
+/// Records in the runner folder whether the agents it starts are boxed in.
+pub fn record_boundary(root: &std::path::Path, boxed: bool) -> std::io::Result<()> {
+    std::fs::write(
+        root.join(BOUNDARY_FILE),
+        if boxed { "boxed" } else { "open" },
+    )
+}
+
+/// Whether the runner said its agents are boxed in. Anything it did not say counts as not.
+pub fn boundary_recorded(runner_root: &std::path::Path) -> bool {
+    std::fs::read_to_string(runner_root.join(BOUNDARY_FILE)).is_ok_and(|s| s == "boxed")
+}
+
 pub fn status() -> ConfinementStatus {
     #[cfg(target_os = "linux")]
     {
