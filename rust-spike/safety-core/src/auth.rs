@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
-use base64::engine::general_purpose::STANDARD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use hmac::{Hmac, Mac};
@@ -38,6 +38,11 @@ use crate::secret::Secret;
 
 pub const SESSION_COOKIE: &str = "better-auth.session_token";
 const SECURE_SESSION_COOKIE: &str = "__Secure-better-auth.session_token";
+const DEVICE_COOKIE: &str = "moss.device";
+const SECURE_DEVICE_COOKIE: &str = "__Secure-moss.device";
+const DEVICE_SECONDS: i64 = 400 * 24 * 60 * 60;
+/// 32 random bytes in unpadded base64url.
+const DEVICE_VALUE_LENGTH: usize = 43;
 const SESSION_SECONDS: i64 = 7 * 24 * 60 * 60;
 const REFRESH_AFTER_SECONDS: i64 = 24 * 60 * 60;
 const TEST_AUTH_SECRET: &str = "jarv1s-test-better-auth-secret";
@@ -115,6 +120,46 @@ impl SessionCookies {
                 self.attributes()
             )
         })
+    }
+
+    pub fn device_name(&self) -> &'static str {
+        if self.secure {
+            SECURE_DEVICE_COOKIE
+        } else {
+            DEVICE_COOKIE
+        }
+    }
+
+    /// The device cookie outlives sign-out, so it is not among [`Self::clear_cookies`].
+    fn set_device_cookie(&self, value: &str) -> String {
+        format!(
+            "{}={value}; Max-Age={DEVICE_SECONDS}; {}",
+            self.device_name(),
+            self.attributes()
+        )
+    }
+
+    /// This browser's device value, when the cookie has the right shape.
+    fn read_device<'a>(&self, headers: &'a HeaderMap) -> Option<&'a str> {
+        cookie_value(headers, self.device_name()).filter(|value| {
+            value.len() == DEVICE_VALUE_LENGTH
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+    }
+
+    /// The device value to keep for this browser: the one it has, or a new one.
+    fn device_value(&self, headers: &HeaderMap) -> String {
+        match self.read_device(headers) {
+            Some(value) => value.to_string(),
+            None => URL_SAFE_NO_PAD.encode(rand::thread_rng().gen::<[u8; 32]>()),
+        }
+    }
+
+    /// What `app.approved_devices` holds for this request's device cookie.
+    pub(crate) fn device_hash(&self, headers: &HeaderMap) -> Option<Vec<u8>> {
+        self.read_device(headers).map(hash_device)
     }
 
     /// The session token from a validly signed cookie.
@@ -449,6 +494,18 @@ async fn user_by_email(auth: &Database, email: &str) -> Result<Option<AuthUser>,
         .map(AuthUser::from_row))
 }
 
+pub(crate) async fn user_id_by_email(
+    auth: &Database,
+    email: &str,
+) -> Result<Option<Uuid>, ApiError> {
+    let user = user_by_email(auth, &email.to_lowercase()).await?;
+    Ok(user.map(|user| user.id))
+}
+
+pub(crate) fn hash_device(value: &str) -> Vec<u8> {
+    Sha256::digest(value.as_bytes()).to_vec()
+}
+
 async fn insert_user(
     auth: &Database,
     name: &str,
@@ -525,8 +582,9 @@ async fn create_session(
     auth: &Database,
     user_id: Uuid,
     headers: &HeaderMap,
-) -> Result<String, ApiError> {
+) -> Result<(String, Uuid), ApiError> {
     let token = new_session_token();
+    let id = Uuid::new_v4();
     let now = Utc::now();
     let user_agent = headers
         .get(USER_AGENT)
@@ -538,7 +596,7 @@ async fn create_session(
                (id, token, expires_at, created_at, updated_at, ip_address, user_agent, user_id) \
              VALUES ($1, $2, $3, $4, $4, NULL, $5, $6)",
             &[
-                &Uuid::new_v4(),
+                &id,
                 &token,
                 &(now + Duration::seconds(SESSION_SECONDS)),
                 &now,
@@ -547,29 +605,51 @@ async fn create_session(
             ],
         )
         .await?;
-    Ok(token)
+    Ok((token, id))
 }
 
-/// The user behind a session token. Expired sessions are deleted; sessions older than a day
-/// get a fresh week, as `getSession` does.
-/// The live browser session behind the cookie, when it belongs to `actor`. Device approval
-/// binds to this id; a bearer never supplies one.
-pub async fn browser_session_id(
+/// Ends the sign-in this browser held before, when it belongs to the same person.
+async fn end_replaced_session(auth: &Database, token: &str, user_id: Uuid) -> Result<(), ApiError> {
+    let client = auth_client(auth).await?;
+    client
+        .execute(
+            "DELETE FROM app.better_auth_sessions WHERE token = $1 AND user_id = $2",
+            &[&token, &user_id],
+        )
+        .await?;
+    Ok(())
+}
+
+/// The id and start time of the live browser session behind the cookie, when it belongs to
+/// `actor`. A bearer never supplies one.
+pub(crate) async fn browser_session(
     platform: &Platform,
     headers: &HeaderMap,
     actor: Uuid,
-) -> Result<Option<Uuid>, ApiError> {
+) -> Result<Option<(Uuid, DateTime<Utc>)>, ApiError> {
     let Some(token) = platform.sessions.read_token(headers) else {
         return Ok(None);
     };
     let client = auth_client(&platform.auth).await?;
     Ok(client
         .query_opt(
-            "SELECT id FROM app.better_auth_sessions WHERE token = $1 AND user_id = $2 AND expires_at > now()",
+            "SELECT id, created_at FROM app.better_auth_sessions \
+              WHERE token = $1 AND user_id = $2 AND expires_at > now()",
             &[&token, &actor],
         )
         .await?
-        .map(|row| row.get(0)))
+        .map(|row| (row.get(0), row.get(1))))
+}
+
+/// The id of the live browser session behind the cookie, when it belongs to `actor`.
+pub async fn browser_session_id(
+    platform: &Platform,
+    headers: &HeaderMap,
+    actor: Uuid,
+) -> Result<Option<Uuid>, ApiError> {
+    Ok(browser_session(platform, headers, actor)
+        .await?
+        .map(|(id, _)| id))
 }
 
 /// One of the actor's live sign-ins. The token never leaves this module.
@@ -683,6 +763,8 @@ pub async fn end_sessions_except(
         .await?)
 }
 
+/// The user behind a session token. Expired sessions are deleted; sessions older than a day
+/// get a fresh week, as `getSession` does.
 async fn session_user(auth: &Database, token: &str) -> Result<Option<Uuid>, ApiError> {
     let client = auth_client(auth).await?;
     let Some(row) = client
@@ -928,6 +1010,17 @@ fn with_cookie(mut response: Response, cookie: &str) -> Result<Response, ApiErro
     Ok(response)
 }
 
+/// The session cookie, then the device cookie.
+fn with_cookies(
+    reply: Response,
+    cookies: &SessionCookies,
+    token: &str,
+    device: &str,
+) -> Result<Response, ApiError> {
+    let reply = with_cookie(reply, &cookies.set_cookie(token))?;
+    with_cookie(reply, &cookies.set_device_cookie(device))
+}
+
 /// `POST /api/auth/sign-up/email`.
 async fn sign_up(
     State(platform): State<Arc<Platform>>,
@@ -980,7 +1073,9 @@ async fn sign_up(
         });
     }
     insert_credential(&platform.auth, user.id, &hash).await?;
-    let token = create_session(&platform.auth, user.id, &headers).await?;
+    let (token, session) = create_session(&platform.auth, user.id, &headers).await?;
+    let device = platform.sessions.device_value(&headers);
+    crate::devices::on_sign_up(&platform, &headers, &device, user.id, session).await;
     crate::server_log::note(
         &platform.app,
         &AccessContext::new(user.id, format!("sign-up:{}", user.id)),
@@ -990,7 +1085,7 @@ async fn sign_up(
     )
     .await;
     let reply = json_reply(200, &json!({ "token": token, "user": user.output() }));
-    Ok(with_cookie(reply, &platform.sessions.set_cookie(&token))?)
+    Ok(with_cookies(reply, &platform.sessions, &token, &device)?)
 }
 
 /// `POST /api/auth/sign-in/email`.
@@ -1030,7 +1125,18 @@ async fn sign_in(
     if !matched {
         return Err(invalid_credentials());
     }
-    let token = create_session(&platform.auth, user.id, &headers).await?;
+    let replaced = platform.sessions.read_token(&headers);
+    let (token, session) = create_session(&platform.auth, user.id, &headers).await?;
+    if let Some(replaced) = replaced {
+        if end_replaced_session(&platform.auth, &replaced, user.id)
+            .await
+            .is_err()
+        {
+            log(json!({ "level": "warn", "event": "auth.replaced_session_kept" }));
+        }
+    }
+    let device = platform.sessions.device_value(&headers);
+    crate::devices::on_sign_in(&platform, &device, user.id, session).await;
     crate::server_log::note(
         &platform.app,
         &AccessContext::new(user.id, format!("sign-in:{}", user.id)),
@@ -1043,7 +1149,7 @@ async fn sign_in(
         200,
         &json!({ "redirect": false, "token": token, "user": user.output() }),
     );
-    Ok(with_cookie(reply, &platform.sessions.set_cookie(&token))?)
+    Ok(with_cookies(reply, &platform.sessions, &token, &device)?)
 }
 
 /// `POST /api/auth/sign-out`.

@@ -149,6 +149,10 @@ async fn main() {
         env.retain(|(k, _)| k != var);
         env.push((var.into(), dir.to_string_lossy().into()));
     }
+    // The probe launches OpenCode the same way a chat does, including the ask rules.
+    if record.as_ref().is_some_and(|r| r.is_opencode()) {
+        moss_agents::opencode_config::ensure_permission_ask(&mut env);
+    }
     // Prove Moss passes no Node of its own: the agent's PATH has no Node directory added by us,
     // and the probe records whether the agent process tree ever ran node.
     let spec = LaunchSpec {
