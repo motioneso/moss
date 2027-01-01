@@ -141,7 +141,8 @@ export const chatModuleManifest = {
           "app.agent_message_sources",
           "app.agent_threads",
           "app.agent_spaces",
-          "app.agent_links"
+          "app.agent_links",
+          "app.agent_action_log"
         ].map((table) => ({ table, countPredicate: "owner_user_id = $1::uuid" })),
         { table: "app.chat_user_memory_settings", countPredicate: "user_id = $1::uuid" },
         {
