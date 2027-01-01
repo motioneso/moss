@@ -90,6 +90,14 @@ impl Gate {
         body["ref"].as_str().unwrap().to_owned()
     }
 
+    async fn message(&self, chat: &str) -> StatusCode {
+        let body = SendAgentChatBody {
+            text: "a private note".into(),
+        };
+        let reply = handle_post_send(&self.api, &self.access, chat, Ok(Json(body))).await;
+        read(reply).await.0
+    }
+
     fn last_plan(&self) -> Option<SpawnRoutingPlan> {
         self.fake.added_plans().pop().expect("a task was added")
     }
@@ -402,11 +410,11 @@ async fn phase2b_postgres_task_routing_rules_and_outcomes() {
     assert_eq!(read(reply).await.0, StatusCode::OK);
 
     // A message would start a coordinator that is not running.
-    let body = SendAgentChatBody {
-        text: "a private note".into(),
-    };
-    let reply = handle_post_send(&gate.api, &gate.access, "coord-private", Ok(Json(body))).await;
-    assert_eq!(read(reply).await.0, StatusCode::CONFLICT);
+    assert_eq!(gate.message("coord-private").await, StatusCode::CONFLICT);
+
+    // With the rule cleared the message reaches the backend, which has no such chat here.
+    gate.policy("private", json!({"max_privacy": null})).await;
+    assert_eq!(gate.message("coord-private").await, StatusCode::NOT_FOUND);
 
     // Send back restarts an agent, so a space tightened since the task was added refuses it.
     gate.set_status(&errored, Status::Ready).await;
@@ -472,6 +480,8 @@ async fn phase2b_postgres_task_routing_rules_and_outcomes() {
         .execute("DELETE FROM app.ai_provider_configs", &[])
         .await
         .unwrap();
+    // An account with no AI provider is not refused.
+    assert_eq!(gate.message("coord-private").await, StatusCode::NOT_FOUND);
     let local = Uuid::new_v4();
     gate.root
         .execute(
