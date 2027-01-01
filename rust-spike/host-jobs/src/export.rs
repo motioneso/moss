@@ -423,6 +423,7 @@ pub async fn build_archive_with(
                 ("operations", take("notesOperations")),
             ]),
         ),
+        ("approved_devices", take("approvedDevices")),
         ("connector_metadata", take("connectorAccounts")),
         ("calendar_cache", take("calendarEvents")),
         ("email_cache", take("emailMessages")),
@@ -436,6 +437,7 @@ pub async fn build_archive_with(
                 ("decisionReceipts", take("aiDecisionReceipts")),
                 ("spendLedger", take("aiSpendLedger")),
                 ("taskOutcomes", take("aiTaskOutcomes")),
+                ("taskRoutes", take("aiTaskRoutes")),
             ]),
         ),
         (
@@ -455,6 +457,7 @@ pub async fn build_archive_with(
                 ("messageSources", take("agentMessageSources")),
                 ("importRuns", take("agentImportRuns")),
                 ("importedNotes", take("agentImportedNotes")),
+                ("actions", take("agentActions")),
             ]),
         ),
         (

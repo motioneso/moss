@@ -196,6 +196,24 @@ pub const QUERIES: &[(&str, &str)] = &[
     ORDER BY created_at, id"#,
     ),
     (
+        "aiAgentUsers",
+        r#"SELECT
+      agent_id AS "agentId",
+      user_id::text AS "userId",
+      chosen_model AS "chosenModel",
+      test_result AS "testResult",
+      test_version AS "testVersion",
+      tested_at AS "testedAt",
+      agreed,
+      sealed_sign_in IS NOT NULL AS "hasSignIn",
+      sealed_settings IS NOT NULL AS "hasSecretSettings",
+      created_at AS "createdAt",
+      updated_at AS "updatedAt"
+    FROM app.ai_agent_users
+    WHERE user_id = $1::uuid
+    ORDER BY agent_id"#,
+    ),
+    (
         "aiConfiguredModels",
         r#"SELECT
       id::text AS id,
@@ -1118,6 +1136,40 @@ pub const QUERIES: &[(&str, &str)] = &[
     ORDER BY space_id, note_id"#,
     ),
     (
+        "approvedDevices",
+        r#"SELECT
+      id::text AS "id",
+      owner_user_id::text AS "ownerUserId",
+      label,
+      device_kind AS "deviceKind",
+      state,
+      approved_via AS "approvedVia",
+      approved_by_device_id::text AS "approvedByDeviceId",
+      created_at AS "createdAt",
+      approved_at AS "approvedAt",
+      last_seen_at AS "lastSeenAt",
+      revoked_at AS "revokedAt",
+      expires_at AS "expiresAt"
+    FROM app.approved_devices
+    WHERE owner_user_id = $1::uuid
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "agentActions",
+        r#"SELECT
+      id::text AS "id",
+      owner_user_id::text AS "ownerUserId",
+      at,
+      action,
+      target_kind AS "targetKind",
+      target_ref AS "targetRef",
+      device_id::text AS "deviceId",
+      outcome
+    FROM app.agent_action_log
+    WHERE owner_user_id = $1::uuid
+    ORDER BY at, id"#,
+    ),
+    (
         "aiRoutingPolicies",
         r#"SELECT
       id::text AS id,
@@ -1209,5 +1261,19 @@ pub const QUERIES: &[(&str, &str)] = &[
     FROM app.ai_task_outcomes
     WHERE owner_user_id = $1::uuid
     ORDER BY created_at, id"#,
+    ),
+    (
+        "aiTaskRoutes",
+        r#"SELECT
+      owner_user_id::text AS "ownerUserId",
+      task_ref AS "taskRef",
+      space_id AS "spaceId",
+      decision_id::text AS "decisionId",
+      reviewer_decision_id::text AS "reviewerDecisionId",
+      send_backs AS "sendBacks",
+      created_at AS "createdAt"
+    FROM app.ai_task_routes
+    WHERE owner_user_id = $1::uuid
+    ORDER BY created_at, task_ref"#,
     ),
 ];

@@ -71,6 +71,9 @@ exit $LASTEXITCODE
             -Environment @{ RUSTUP_HOME = $rustupHome; CARGO_HOME = $cargoHome; TEMP = $temp; TMP = $temp; MOSS_PROOF_PYTHON = $python; MOSS_PROOF_PATH = "$cargoBin;$env:PATH" } `
             -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
         if (-not $process.WaitForExit(5400000)) { $process.Kill($true); throw "Update $($step.name) exceeded its deadline" }
+        # Cleanup can print more than the tail holds, so the failure lines go first.
+        Get-Content $out | Select-String -CaseSensitive -Pattern 'FAIL:|^AT: |^OS ERROR:|^INSTALL:' |
+            Select-Object -Last 40 | ForEach-Object { $_.Line }
         Get-Content $out -Tail 80
         Get-Content $err -Tail 40
         Write-Host "EXIT: $($process.ExitCode)"
