@@ -335,7 +335,7 @@ async fn main() {
     let closed = runner.closes_local_sockets();
     moss_agents::confine::record_local_sockets(&cfg.root, closed)
         .unwrap_or_else(|e| die(&format!("root: {e}")));
-    let boxed = status.enforced && closed && !accounts.any_person_home();
+    let boxed = moss_agents::confine::boxed(status.enforced, closed, accounts.any_person_home());
     moss_agents::confine::record_boundary(&cfg.root, boxed)
         .unwrap_or_else(|e| die(&format!("root: {e}")));
     eprintln!(

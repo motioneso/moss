@@ -227,7 +227,8 @@ fn MineList(is_admin: bool) -> impl IntoView {
         let (here, others): (Vec<Device>, Vec<Device>) =
             pending.into_iter().partition(|d| d.current);
 
-        let this_device = (!approved_here).then(|| {
+        // An approved browser still at Look asks again to repair its sign-in link.
+        let this_device = (!approved_here || !talk).then(|| {
             let body = match here.into_iter().next() {
                 Some(request) => {
                     let code = request.code.unwrap_or_default();
@@ -239,17 +240,12 @@ fn MineList(is_admin: bool) -> impl IntoView {
                         working: "Cancelling",
                         done: "Request cancelled".into(),
                     };
-                    let stranded = (total == 0).then(|| {
-                        let code = code.clone();
-                        view! {
-                            <p class="jds-hint">"No approved device left? Run this on the server."</p>
-                            <code class="jds-command">{move || server_command(&email.get(), &code)}</code>
-                        }
-                    });
+                    let shown = code.clone();
                     view! {
                         <p class="jds-keycode">{spaced(&code)}</p>
                         <p class="jds-hint" role="status">"Waiting for approval"</p>
-                        {stranded}
+                        <p class="jds-hint">"Can't reach an approved device? Run this on the server."</p>
+                        <code class="jds-command">{move || server_command(&email.get(), &shown)}</code>
                         <div class="jds-setting-section__actions">
                             <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=row_busy(store, THIS.into())
                                 on_click=Callback::new(move |_| apply.run(cancel.clone()))>"Cancel request"</Button>
@@ -320,7 +316,7 @@ fn MineList(is_admin: bool) -> impl IntoView {
                     "It is signed out and must be approved again.".to_string()
                 };
                 if total == 1 {
-                    desc.push_str(" It is your only approved device, so approving the next one takes your password or the server.");
+                    desc.push_str(" It is your only approved device, so approving the next one takes your password and a command on the server.");
                 }
                 let remove = Ask {
                     title: format!("Remove {}?", d.label),

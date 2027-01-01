@@ -253,9 +253,7 @@ async fn fetch_agent_chat(key: &str) -> ChatFetchOutcome {
     }
     if status == 401 {
         #[cfg(target_arch = "wasm32")]
-        if let Some(window) = web_sys::window() {
-            let _ = window.location().set_href("/sign-in");
-        }
+        crate::api::signed_out();
         return ChatFetchOutcome::Forbidden;
     }
     if status == 403 {

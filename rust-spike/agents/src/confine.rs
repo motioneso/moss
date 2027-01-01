@@ -118,6 +118,11 @@ pub fn local_sockets_closed(runner_root: Option<&std::path::Path>) -> bool {
 
 const BOUNDARY_FILE: &str = "runner.boundary";
 
+/// Agents are boxed in only when all three hold.
+pub fn boxed(enforced: bool, sockets_closed: bool, person_home: bool) -> bool {
+    enforced && sockets_closed && !person_home
+}
+
 /// Records in the runner folder whether the agents it starts are boxed in.
 pub fn record_boundary(root: &std::path::Path, boxed: bool) -> std::io::Result<()> {
     std::fs::write(
@@ -272,5 +277,16 @@ mod socket_record_tests {
             !local_sockets_closed(root),
             "the runner started without a launcher"
         );
+    }
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    #[test]
+    fn any_one_gap_means_agents_are_not_boxed_in() {
+        assert!(super::boxed(true, true, false));
+        assert!(!super::boxed(false, true, false));
+        assert!(!super::boxed(true, false, false));
+        assert!(!super::boxed(true, true, true));
     }
 }

@@ -90,7 +90,7 @@ async fn read_operation(id: &str) -> Result<Option<ModuleOperation>, ()> {
         return Ok(None);
     }
     if response.status() == 401 {
-        go("/sign-in");
+        crate::api::signed_out();
         return Ok(None);
     }
     if !response.ok() {
