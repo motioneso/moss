@@ -112,7 +112,7 @@ export const aiModuleManifest = {
       "sql/0298_ai_action_outcome_delivery.sql",
       "sql/0378_ai_model_router.sql",
       "sql/0380_ai_agents.sql",
-      "sql/0381_ai_task_routes.sql"
+      "sql/0383_ai_task_routes.sql"
     ],
     migrationDirectories: ["packages/ai/sql"],
     ownedTables: [
