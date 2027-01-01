@@ -197,7 +197,7 @@ describe("installed manual-card payment reserves", () => {
     });
     await expect(run(cardReserveSaveHandler, { ...enroll, ...captured })).rejects.toThrow();
     expect(
-      (await owner((s) => s.listActivity("2026-01-01", "2027-01-01", 100))).filter(
+      (await owner((s) => s.listActivity("2026-01-01", "2100-01-01", 100))).filter(
         (a) => a.kind === "card.enroll"
       )
     ).toHaveLength(1);
@@ -281,7 +281,7 @@ describe("installed manual-card payment reserves", () => {
     await expect(run(cardReserveSaveHandler, { ...fund, ...capture })).rejects.toThrow(/changed/);
     expect((await owner((s) => s.cardReserves!.assignments()))[0]!.assignedCents).toBe(10000);
     expect(
-      (await owner((s) => s.listActivity("2026-01-01", "2027-01-01", 100))).filter(
+      (await owner((s) => s.listActivity("2026-01-01", "2100-01-01", 100))).filter(
         (a) => a.kind === "card.cash-set"
       )
     ).toHaveLength(0);
@@ -295,7 +295,7 @@ describe("installed manual-card payment reserves", () => {
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(
-      (await owner((s) => s.listActivity("2026-01-01", "2027-01-01", 100))).filter(
+      (await owner((s) => s.listActivity("2026-01-01", "2100-01-01", 100))).filter(
         (a) => a.kind === "card.cash-set"
       )
     ).toHaveLength(1);
