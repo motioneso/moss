@@ -3,6 +3,9 @@
 //! - `POST /api/agents/chats/{key}/send` — linked account only, coordinator keys only (verified against overview)
 //! - `POST /api/agents/tasks/{ref}/accept` — linked account only, Ready tasks only (verified against overview)
 
+use crate::agents_task_routes::spawn_block_reply;
+use crate::agents_task_routes::TaskRouteEnv as _;
+use crate::module_ai::agent_tasks::Verdict;
 use std::sync::Arc;
 
 use axum::extract::{rejection::JsonRejection, Path, State};
@@ -350,15 +353,21 @@ pub async fn handle_post_send(
 
     // P5 invariant: validate `key` strictly against overview's space coordinators, never by parsing
     // key text. A task chat key or unknown key returns 403.
-    let is_coordinator = overview
+    let Some(space) = overview
         .spaces
         .iter()
-        .any(|s| s.coordinator.as_ref().is_some_and(|c| c.0 == key));
-    if !is_coordinator {
+        .find(|s| s.coordinator.as_ref().is_some_and(|c| c.0 == key))
+    else {
         return err_reply(
             StatusCode::FORBIDDEN,
             "Only coordinator chats can receive messages",
         );
+    };
+    // A message to a stopped coordinator starts it.
+    if !space.coordinator_running {
+        if let Err(block) = api.check_space(access, &space.id.0).await {
+            return spawn_block_reply(block);
+        }
     }
 
     if let Err(err) = backend
@@ -437,6 +446,7 @@ pub async fn handle_post_accept(
     if let Err(err) = backend.accept(&OwnerId(owner), task_ref, comment).await {
         return accept_backend_error_reply(err);
     }
+    api.settle_task(access, task_ref, Verdict::Accepted).await;
 
     // Fixed server log entry: never includes free-text comment.
     server_log::note(

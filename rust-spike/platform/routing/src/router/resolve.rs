@@ -170,6 +170,12 @@ fn constraints(request: &RoutingRequest, catalog: &RoutingCatalog) -> Constraint
     }
 }
 
+/// The privacy bound in force and whether a saved rule names a provider, route or model.
+pub fn policy_limits(request: &RoutingRequest, catalog: &RoutingCatalog) -> (PrivacyClass, bool) {
+    let limits = constraints(request, catalog);
+    (limits.bound, !limits.pins.is_empty())
+}
+
 fn call_class(request: &RoutingRequest) -> CallClass {
     if request.capability == Capability::Transcription {
         return CallClass::Transcription;

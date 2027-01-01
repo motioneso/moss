@@ -133,6 +133,12 @@ async fn plant(root: &Client, who: &Person) {
     )
     .await
     .unwrap();
+    root.execute(
+        "INSERT INTO app.ai_task_routes(owner_user_id,task_ref,space_id,decision_id) VALUES($1,$2,'s',$3)",
+        &[&id, &format!("ROUTE-{t}-MARK"), &decision],
+    )
+    .await
+    .unwrap();
 }
 
 async fn fixture() -> Fixture {
@@ -475,6 +481,7 @@ async fn the_isolation_and_secret_checks_fail_when_a_guard_is_removed() {
         ("aiDecisionReceipts", "RECEIPT"),
         ("aiSpendLedger", "SPEND"),
         ("aiTaskOutcomes", "OUTCOME"),
+        ("aiTaskRoutes", "ROUTE"),
     ] {
         let theirs = format!("{mark}-{}-MARK", f.b.tag);
         let broken = without_owner_filter(query);

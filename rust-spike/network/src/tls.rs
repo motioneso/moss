@@ -15,13 +15,12 @@ use tokio::{
     sync::Semaphore,
     time::{timeout, Duration},
 };
-use tokio_rustls::{
-    rustls::{
-        self,
-        pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer},
-    },
-    TlsAcceptor,
+use tokio_rustls::rustls::{
+    self,
+    pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer},
 };
+
+pub use tokio_rustls::TlsAcceptor;
 
 pub fn acceptor(certificate: &Path, key: &Path) -> Result<TlsAcceptor, String> {
     let cert = std::fs::read(certificate).map_err(|_| "Cannot read the TLS certificate")?;

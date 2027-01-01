@@ -127,8 +127,8 @@ github.event_name == 'pull_request' && 'pr' || github.run_id }}`.
   gate, or shared dependencies rebuild from different registry paths.
 - OS-trust fixtures are built before Linux certificate roots are isolated. Windows mutation
   controls keep the source bytes exact.
-- Rust update-switch tests run only on GitHub CI (`rust-phase7-update-switch.yml`). They refuse
-  to run on this box and take over 3 hours on Windows.
+- The Python update-switch journeys run only on GitHub CI (`rust-phase7-update-switch.yml`) and
+  take over 3 hours on Windows. `cargo test` in `rust-spike/update-switch` runs locally.
 - Finance tests that filter activity by date need a far-future end date, because activity rows use
   the real clock even when the test fixes its own.
 - Windows service gates keep checkout bytes exact, write Task Scheduler XML as UTF-16LE with a
