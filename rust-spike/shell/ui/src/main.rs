@@ -22,6 +22,7 @@ mod chat_cards;
 mod chat_md;
 mod chat_mute;
 mod dates;
+mod devices_page;
 mod email_refresh;
 mod focus;
 mod frame;

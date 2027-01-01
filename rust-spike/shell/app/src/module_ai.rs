@@ -4,11 +4,14 @@
 //!
 //! All table reads and writes run inside the signed-in account's `DataContext` so row rules apply.
 //! Nothing here is reachable from an unauthenticated guest request.
+pub(crate) mod agent_tasks;
 mod catalog;
 #[cfg(test)]
 mod gate_extra_tests;
 #[cfg(test)]
 mod gate_p2a_tests;
+#[cfg(test)]
+mod gate_p2b_tests;
 #[cfg(test)]
 mod gate_tests;
 mod jobs;
@@ -172,6 +175,7 @@ impl AiStore {
             Ok(a) => a,
             Err(e) => return (Some(model_name), Err(e)),
         };
+        let started = std::time::Instant::now();
         match adapters
             .generate_observed(
                 actor,
@@ -210,13 +214,65 @@ impl AiStore {
                     now,
                 )
                 .await;
+                let tokens = generated
+                    .usage
+                    .and_then(|u| Some(i64::from(u.input_tokens?) + i64::from(u.output_tokens?)));
+                self.record_call_outcome(actor, &receipt, None, started.elapsed(), tokens)
+                    .await;
                 (Some(model_name), Ok(generated))
             }
             Err((err, rate_limits)) => {
                 self.record_allowances(actor, chosen.route, &rate_limits, "direct_probe")
                     .await;
+                let code = failure_code_for(&err, false);
+                self.record_call_outcome(actor, &receipt, Some(&code), started.elapsed(), None)
+                    .await;
                 (Some(model_name), Err(err))
             }
+        }
+    }
+
+    /// Records whether a module's call worked. A failed write never fails the call.
+    async fn record_call_outcome(
+        &self,
+        actor: Actor,
+        receipt: &DecisionReceipt,
+        failure_code: Option<&str>,
+        took: std::time::Duration,
+        tokens: Option<i64>,
+    ) {
+        let outcome = if failure_code.is_none() {
+            "ok"
+        } else {
+            "error"
+        };
+        let duration_ms = i64::try_from(took.as_millis()).ok();
+        let written = async {
+            let cx = self.open(actor).await?;
+            cx.db()
+                .execute(
+                    "INSERT INTO app.ai_task_outcomes \
+                       (owner_user_id, decision_id, logical_model_id, route_source, route_id, \
+                        task_type, effort, outcome, failure_code, duration_ms, tokens) \
+                     SELECT owner_user_id, decision_id, chosen_logical_model_id, \
+                            chosen_route_source, chosen_route_id, task_type, chosen_effort, \
+                            $2, $3, $4, $5 \
+                     FROM app.ai_decision_receipts \
+                     WHERE decision_id = $1 AND owner_user_id = app.current_actor_user_id()",
+                    &[
+                        &receipt.decision_id,
+                        &outcome,
+                        &failure_code,
+                        &duration_ms,
+                        &tokens,
+                    ],
+                )
+                .await
+                .map_err(|_| Error::Database)?;
+            cx.commit().await.map_err(|_| Error::Database)
+        };
+        if let Err(error) = written.await {
+            eprintln!("moss-server: module AI outcome record failed: {error}");
         }
     }
 
@@ -458,7 +514,7 @@ fn to_runner_choice(
 
 /// Picks the route and model for an agent launched inside a space. `InvocationMode::AgentSpawn`
 /// applies the space's privacy bound and provider pin fail-closed before any agent starts.
-/// Its production caller is Phase 2b's task spawn.
+/// Task launches pick through `agent_tasks`, which also handles review and retry.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) async fn select_agent_spawn_choice(
     db: &Database,

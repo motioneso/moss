@@ -16,6 +16,7 @@ use moss_module_host::quiet_hours_write::freeze_before_locale_write;
 use safety_core::access::AccessContext;
 use safety_core::auth::{self, Revoked};
 use safety_core::db::DataContext;
+use safety_core::devices::device_label;
 use safety_core::error::{json_reply, ApiError};
 use safety_core::http::Platform;
 use serde_json::{json, Map, Value};
@@ -494,42 +495,6 @@ async fn save_appearance(
 }
 
 // ----- Sign-ins -----
-
-/// A short device name from a user agent, such as "Firefox on Linux".
-pub fn device_label(agent: Option<&str>) -> String {
-    let Some(agent) = agent.filter(|a| !a.trim().is_empty()) else {
-        return "Unknown device".into();
-    };
-    if agent.contains("Tauri") || agent.contains("Moss") {
-        return "Desktop app".into();
-    }
-    let browser = [
-        ("Edg/", "Edge"),
-        ("Firefox/", "Firefox"),
-        ("Chrome/", "Chrome"),
-        ("Safari/", "Safari"),
-    ]
-    .iter()
-    .find(|(mark, _)| agent.contains(mark))
-    .map(|(_, name)| *name);
-    let system = [
-        ("Android", "Android"),
-        ("iPhone", "iPhone"),
-        ("iPad", "iPad"),
-        ("Windows", "Windows"),
-        ("Mac OS X", "macOS"),
-        ("Linux", "Linux"),
-    ]
-    .iter()
-    .find(|(mark, _)| agent.contains(mark))
-    .map(|(_, name)| *name);
-    match (browser, system) {
-        (Some(b), Some(s)) => format!("{b} on {s}"),
-        (Some(b), None) => b.into(),
-        (None, Some(s)) => s.into(),
-        (None, None) => "Unknown device".into(),
-    }
-}
 
 fn stamp(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Millis, true)

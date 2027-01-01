@@ -3,6 +3,9 @@
 //! - `POST /api/agents/spaces/{id}/tasks`      — linked account only, live-overview space check, blocked (`SelfAuthority`)
 //! - `POST /api/agents/tasks/{task_ref}/send-back` — linked account only, live-overview Ready check, blocked (`SelfAuthority`)
 
+use crate::module_ai::agent_tasks::{self, Retry, SpawnBlock, Verdict};
+use moss_agent_backend::SpawnRoutingPlan;
+use moss_platform_routing::router::RetryReason;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -14,15 +17,16 @@ use moss_agent_backend::{
     AgentBackend, BackendError, NewTask, OwnerId, SpaceId, Status, TaskChange, MAX_TEXT_CHARS,
     MAX_TITLE_CHARS,
 };
-use moss_chat_store::agents;
+use moss_chat_store::agents::{self, ActionOutcome, ActionTargetKind, AgentAction};
 use safety_core::access::AccessContext;
 use safety_core::db::DataContext;
+use safety_core::devices::Talker;
 use safety_core::server_log::{self, Target};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::agents_routes::{err_reply, json_reply, secs, AgentsApi};
+use crate::agents_routes::{backend_action_outcome, err_reply, json_reply, secs, AgentsApi};
 use crate::Accounts;
 
 pub(crate) const AGENTS_TASK_ADD: &str = "agents.task_add";
@@ -36,6 +40,11 @@ pub struct CreateAgentTaskBody {
     pub title: String,
     #[serde(default)]
     pub brief: String,
+    /// An earlier task this one tries again, with why the last attempt failed.
+    #[serde(default)]
+    pub retry_of: Option<String>,
+    #[serde(default)]
+    pub retry_reason: Option<RetryReason>,
 }
 
 #[derive(Deserialize, Default)]
@@ -137,6 +146,55 @@ pub(crate) trait TaskRouteEnv: Send + Sync {
     async fn linked_owner(&self, access: &AccessContext) -> Result<Option<Uuid>, Response>;
     async fn backend(&self) -> Option<Arc<dyn AgentBackend>>;
     async fn log_event(&self, access: &AccessContext, action: &str, metadata: Value);
+
+    // Model routing. The defaults fit a server with no AI rules and no database.
+
+    async fn check_space(
+        &self,
+        _access: &AccessContext,
+        _space_id: &str,
+    ) -> Result<(), SpawnBlock> {
+        Ok(())
+    }
+    async fn plan_task(
+        &self,
+        _access: &AccessContext,
+        _space_id: &str,
+        _applies: bool,
+        _retry: Option<&Retry>,
+    ) -> Result<Option<SpawnRoutingPlan>, SpawnBlock> {
+        Ok(None)
+    }
+    async fn link_task(
+        &self,
+        _access: &AccessContext,
+        _space_id: &str,
+        _task_ref: &str,
+        _plan: &SpawnRoutingPlan,
+        _retry: Option<&Retry>,
+    ) {
+    }
+    async fn count_send_back(&self, _access: &AccessContext, _task_ref: &str) {}
+    async fn settle_task(&self, _access: &AccessContext, _task_ref: &str, _verdict: Verdict) {}
+
+    // Action log (`app.agent_action_log`). Defaults fit in-memory unit tests without a database.
+    async fn start_action(
+        &self,
+        _access: &AccessContext,
+        _action: AgentAction,
+        _target: Option<(ActionTargetKind, &str)>,
+        _device_id: Option<Uuid>,
+    ) -> Result<Option<Uuid>, Response> {
+        Ok(None)
+    }
+
+    async fn finish_action(
+        &self,
+        _access: &AccessContext,
+        _action_id: Option<Uuid>,
+        _outcome: ActionOutcome,
+    ) {
+    }
 }
 
 #[async_trait::async_trait]
@@ -159,6 +217,81 @@ impl TaskRouteEnv for AgentsApi {
     async fn log_event(&self, access: &AccessContext, action: &str, metadata: Value) {
         server_log::note(&self.database, access, action, Target::Server, metadata).await;
     }
+
+    async fn check_space(&self, access: &AccessContext, space_id: &str) -> Result<(), SpawnBlock> {
+        agent_tasks::check_space(&self.database, access, space_id).await
+    }
+
+    async fn plan_task(
+        &self,
+        access: &AccessContext,
+        space_id: &str,
+        applies: bool,
+        retry: Option<&Retry>,
+    ) -> Result<Option<SpawnRoutingPlan>, SpawnBlock> {
+        agent_tasks::plan_task(&self.database, access, space_id, applies, retry).await
+    }
+
+    async fn link_task(
+        &self,
+        access: &AccessContext,
+        space_id: &str,
+        task_ref: &str,
+        plan: &SpawnRoutingPlan,
+        retry: Option<&Retry>,
+    ) {
+        // The task already exists, so a failed record is reported and does not undo it.
+        if let Err(error) =
+            agent_tasks::link_task(&self.database, access, space_id, task_ref, plan, retry).await
+        {
+            eprintln!("moss-server: agent task model record failed: {error}");
+        }
+    }
+
+    async fn count_send_back(&self, access: &AccessContext, task_ref: &str) {
+        if let Err(error) = agent_tasks::count_send_back(&self.database, access, task_ref).await {
+            eprintln!("moss-server: agent task send-back record failed: {error}");
+        }
+    }
+
+    async fn settle_task(&self, access: &AccessContext, task_ref: &str, verdict: Verdict) {
+        if let Err(error) =
+            agent_tasks::settle_task(&self.database, access, task_ref, verdict).await
+        {
+            eprintln!("moss-server: agent task outcome record failed: {error}");
+        }
+    }
+
+    async fn start_action(
+        &self,
+        access: &AccessContext,
+        action: AgentAction,
+        target: Option<(ActionTargetKind, &str)>,
+        device_id: Option<Uuid>,
+    ) -> Result<Option<Uuid>, Response> {
+        self.record_action_start(access, action, target, device_id)
+            .await
+            .map(Some)
+    }
+
+    async fn finish_action(
+        &self,
+        access: &AccessContext,
+        action_id: Option<Uuid>,
+        outcome: ActionOutcome,
+    ) {
+        if let Some(id) = action_id {
+            self.record_action_finish(access, id, outcome).await;
+        }
+    }
+}
+
+pub(crate) fn spawn_block_reply(block: SpawnBlock) -> Response {
+    let status = match block {
+        SpawnBlock::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::CONFLICT,
+    };
+    err_reply(status, block.message())
 }
 
 pub(crate) async fn require_owner(
@@ -186,15 +319,24 @@ pub async fn get_task(
 pub async fn post_space_task(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(id): Path<String>,
     body: Result<Json<CreateAgentTaskBody>, JsonRejection>,
 ) -> Response {
-    handle_post_space_task(&AgentsApi::from_accounts(&accounts), &access, &id, body).await
+    handle_post_space_task_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        &id,
+        body.map(|Json(b)| b).map_err(|_| ()),
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 pub async fn post_task_send_back(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(task_ref): Path<String>,
     body: Bytes,
 ) -> Response {
@@ -203,11 +345,12 @@ pub async fn post_task_send_back(
     } else {
         serde_json::from_slice::<SendBackTaskBody>(&body).map_err(|_| ())
     };
-    handle_post_task_send_back(
+    handle_post_task_send_back_with_device(
         &AgentsApi::from_accounts(&accounts),
         &access,
         &task_ref,
         parsed,
+        talker.map(|Extension(t)| t.device_id()),
     )
     .await
 }
@@ -216,6 +359,7 @@ pub async fn handle_get_task(api: &AgentsApi, access: &AccessContext, task_ref: 
     handle_get_task_with(api, access, task_ref).await
 }
 
+#[cfg(test)]
 pub async fn handle_post_space_task(
     api: &AgentsApi,
     access: &AccessContext,
@@ -225,6 +369,7 @@ pub async fn handle_post_space_task(
     handle_post_space_task_with(api, access, space_id, body.map(|Json(b)| b).map_err(|_| ())).await
 }
 
+#[cfg(test)]
 pub async fn handle_post_task_send_back(
     api: &AgentsApi,
     access: &AccessContext,
@@ -291,11 +436,22 @@ pub(crate) async fn handle_get_task_with(
     )
 }
 
+#[cfg(test)]
 pub(crate) async fn handle_post_space_task_with(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,
     space_id: &str,
     body: Result<CreateAgentTaskBody, ()>,
+) -> Response {
+    handle_post_space_task_with_device(env, access, space_id, body, None).await
+}
+
+pub(crate) async fn handle_post_space_task_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    space_id: &str,
+    body: Result<CreateAgentTaskBody, ()>,
+    device_id: Option<Uuid>,
 ) -> Response {
     // Verify linked-account ownership before inspecting the request body so other accounts
     // always receive 403 rather than 400.
@@ -328,6 +484,20 @@ pub(crate) async fn handle_post_space_task_with(
         );
     }
 
+    let retry = match (body.retry_of.as_deref().map(str::trim), body.retry_reason) {
+        (None, None) => None,
+        (Some(task_ref), Some(reason)) if !task_ref.is_empty() => Some(Retry {
+            task_ref: task_ref.to_owned(),
+            reason,
+        }),
+        _ => {
+            return err_reply(
+                StatusCode::BAD_REQUEST,
+                "A retry needs both the earlier task and why it failed",
+            )
+        }
+    };
+
     let Some(backend) = env.backend().await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
     };
@@ -340,6 +510,28 @@ pub(crate) async fn handle_post_space_task_with(
         return err_reply(StatusCode::NOT_FOUND, "Space not found");
     }
 
+    let applies = backend.applies_routing_plan().await;
+    let plan = match env
+        .plan_task(access, space_id, applies, retry.as_ref())
+        .await
+    {
+        Ok(plan) => plan,
+        Err(block) => return spawn_block_reply(block),
+    };
+
+    let action_id = match env
+        .start_action(
+            access,
+            AgentAction::TaskAdd,
+            Some((ActionTargetKind::Space, space_id)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+
     let created_ref = match backend
         .task_add(
             &OwnerId(owner),
@@ -347,13 +539,24 @@ pub(crate) async fn handle_post_space_task_with(
             NewTask {
                 title: title.to_owned(),
                 brief,
+                routing: plan.clone(),
             },
         )
         .await
     {
         Ok(r) => r,
-        Err(err) => return task_add_error_reply(err),
+        Err(err) => {
+            env.finish_action(access, action_id, backend_action_outcome(&err))
+                .await;
+            return task_add_error_reply(err);
+        }
     };
+    env.finish_action(access, action_id, ActionOutcome::Done)
+        .await;
+    if let Some(plan) = &plan {
+        env.link_task(access, space_id, &created_ref, plan, retry.as_ref())
+            .await;
+    }
 
     // Fixed server log entry: short identifiers only, never private title or brief text.
     env.log_event(
@@ -373,11 +576,22 @@ pub(crate) async fn handle_post_space_task_with(
     )
 }
 
+#[cfg(test)]
 pub(crate) async fn handle_post_task_send_back_with(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,
     task_ref: &str,
     body: Result<SendBackTaskBody, ()>,
+) -> Response {
+    handle_post_task_send_back_with_device(env, access, task_ref, body, None).await
+}
+
+pub(crate) async fn handle_post_task_send_back_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    task_ref: &str,
+    body: Result<SendBackTaskBody, ()>,
+    device_id: Option<Uuid>,
 ) -> Response {
     // Verify linked-account ownership before inspecting the request body so other accounts
     // always receive 403 rather than 400.
@@ -419,15 +633,37 @@ pub(crate) async fn handle_post_task_send_back_with(
     if task.status != Status::Ready {
         return err_reply(StatusCode::CONFLICT, "Only ready tasks can be sent back");
     }
+    // Send back puts an agent to work again.
+    if let Err(block) = env.check_space(access, &task.space.0).await {
+        return spawn_block_reply(block);
+    }
+
+    let action_id = match env
+        .start_action(
+            access,
+            AgentAction::TaskSendBack,
+            Some((ActionTargetKind::Task, task_ref)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
 
     if let Err(err) = backend
         .task_mutate(&OwnerId(owner), task_ref, TaskChange::SendBack(comment))
         .await
     {
+        env.finish_action(access, action_id, backend_action_outcome(&err))
+            .await;
         return send_back_error_reply(err);
     }
+    env.finish_action(access, action_id, ActionOutcome::Done)
+        .await;
 
     // Fixed server log entry: short identifiers only, never private comment text.
+    env.count_send_back(access, task_ref).await;
     env.log_event(access, AGENTS_SEND_BACK, json!({ "task_ref": task_ref }))
         .await;
 
@@ -779,6 +1015,8 @@ pub(crate) mod tests {
                 &acc_other,
                 "alpha",
                 Ok(CreateAgentTaskBody {
+                    retry_of: None,
+                    retry_reason: None,
                     title: "Unauthorized task".into(),
                     brief: "Must be refused".into(),
                 }),
@@ -852,6 +1090,8 @@ pub(crate) mod tests {
                 &acc_owner,
                 "archived-space",
                 Ok(CreateAgentTaskBody {
+                    retry_of: None,
+                    retry_reason: None,
                     title: "Outside live overview".into(),
                     brief: String::new(),
                 }),
@@ -1069,6 +1309,8 @@ pub(crate) mod tests {
                 &acc_owner,
                 "alpha",
                 Ok(CreateAgentTaskBody {
+                    retry_of: None,
+                    retry_reason: None,
                     title: "   ".into(),
                     brief: "Missing title".into(),
                 }),
@@ -1084,6 +1326,8 @@ pub(crate) mod tests {
                 &acc_owner,
                 "alpha",
                 Ok(CreateAgentTaskBody {
+                    retry_of: None,
+                    retry_reason: None,
                     title: "x".repeat(MAX_TITLE_CHARS + 1),
                     brief: String::new(),
                 }),
@@ -1099,6 +1343,8 @@ pub(crate) mod tests {
                 &acc_owner,
                 "alpha",
                 Ok(CreateAgentTaskBody {
+                    retry_of: None,
+                    retry_reason: None,
                     title: "Valid title".into(),
                     brief: "x".repeat(MAX_TEXT_CHARS + 1),
                 }),
@@ -1114,6 +1360,8 @@ pub(crate) mod tests {
                 &acc_owner,
                 "alpha",
                 Ok(CreateAgentTaskBody {
+                    retry_of: None,
+                    retry_reason: None,
                     title: "Add frost dates to planting calendar".into(),
                     brief: "Cover spring and autumn frost dates.".into(),
                 }),
@@ -1181,6 +1429,8 @@ pub(crate) mod tests {
                 &acc_owner,
                 "alpha",
                 Ok(CreateAgentTaskBody {
+                    retry_of: None,
+                    retry_reason: None,
                     title: "Dropped reply".into(),
                     brief: String::new(),
                 }),
@@ -1268,6 +1518,8 @@ pub(crate) mod tests {
                 &acc_other,
                 "alpha",
                 Ok(Json(CreateAgentTaskBody {
+                    retry_of: None,
+                    retry_reason: None,
                     title: "Blocked".into(),
                     brief: String::new(),
                 })),
@@ -1290,6 +1542,8 @@ pub(crate) mod tests {
                 &acc_owner,
                 "alpha",
                 Ok(Json(CreateAgentTaskBody {
+                    retry_of: None,
+                    retry_reason: None,
                     title: "Secret task title".into(),
                     brief: "Secret brief body".into(),
                 })),

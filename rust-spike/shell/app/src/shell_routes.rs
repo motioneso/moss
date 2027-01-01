@@ -4,6 +4,7 @@ use super::*;
 /// implementation here instead of the stub.
 pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
     let attachments = data.attachments.clone();
+    let platform = data.platform.clone();
     let index = web.join("index.html");
     let notifications_page = index.clone();
     let module_page = index.clone();
@@ -343,6 +344,10 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
             ServeDir::new(&web)
                 .fallback((move |uri: Uri| app_page(uri, index.clone())).into_service()),
         )
+        .layer(axum::middleware::from_fn_with_state(
+            platform,
+            device_access::require_talk_for_agent_writes,
+        ))
         .with_state(data);
     match attachments {
         Some(store) => router.merge(moss_chat_attachments::routes(store)),

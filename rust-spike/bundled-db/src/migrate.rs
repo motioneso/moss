@@ -323,6 +323,16 @@ fn migrate(
     Ok(())
 }
 
+/// Each migration this program ships, as the version and checksum a migrated database records.
+pub fn shipped(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut all = Vec::new();
+    for folder in FOLDERS {
+        let files = load_migration_files(&repo.join(folder))?;
+        all.extend(files.into_iter().map(|file| (file.version, file.checksum)));
+    }
+    Ok(all)
+}
+
 /// The file's text, refused if its bytes changed since its checksum was taken.
 fn read_unchanged(dir: &Path, file: &MigrationFile) -> Result<String, String> {
     let bytes = std::fs::read(dir.join(&file.name)).map_err(|e| format!("{}: {e}", file.name))?;
