@@ -1118,6 +1118,40 @@ pub const QUERIES: &[(&str, &str)] = &[
     ORDER BY space_id, note_id"#,
     ),
     (
+        "approvedDevices",
+        r#"SELECT
+      id::text AS "id",
+      owner_user_id::text AS "ownerUserId",
+      label,
+      device_kind AS "deviceKind",
+      state,
+      approved_via AS "approvedVia",
+      approved_by_device_id::text AS "approvedByDeviceId",
+      created_at AS "createdAt",
+      approved_at AS "approvedAt",
+      last_seen_at AS "lastSeenAt",
+      revoked_at AS "revokedAt",
+      expires_at AS "expiresAt"
+    FROM app.approved_devices
+    WHERE owner_user_id = $1::uuid
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "agentActions",
+        r#"SELECT
+      id::text AS "id",
+      owner_user_id::text AS "ownerUserId",
+      at,
+      action,
+      target_kind AS "targetKind",
+      target_ref AS "targetRef",
+      device_id::text AS "deviceId",
+      outcome
+    FROM app.agent_action_log
+    WHERE owner_user_id = $1::uuid
+    ORDER BY at, id"#,
+    ),
+    (
         "aiRoutingPolicies",
         r#"SELECT
       id::text AS id,

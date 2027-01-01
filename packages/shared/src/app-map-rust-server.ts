@@ -7,7 +7,7 @@ export const RUST_SERVER_ERRORS: readonly CoreAppErrorDeclaration[] = [
     class: "transient",
     remediationRef: "rust-update-rolled-back",
     description:
-      "The update failed before activation. The previous version is running on its original data."
+      "The update failed before activation, for example when the new version could not build its modules or did not pass its trial start on a copy of your data within 60 seconds. The previous version is running on its original data."
   },
   {
     code: "app_update_recovery_needed",
@@ -120,7 +120,7 @@ export const RUST_SERVER_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] 
     id: "rust-update-rolled-back",
     runtime: "rust",
     description:
-      "Your previous version is running. Check the update source and available disk space before trying again.",
+      "Your previous version is running. Before the switch, Moss builds the new version's modules and starts it once on a copy of your data, and keeps the old one if either fails. Building takes longer after some updates. Check the update source and available disk space before trying again.",
     scope: "system"
   },
   {
