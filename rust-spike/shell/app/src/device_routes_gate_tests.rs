@@ -47,6 +47,10 @@ struct Gate {
 }
 
 async fn gate() -> Gate {
+    gate_with_runner(None).await
+}
+
+async fn gate_with_runner(runner: Option<PathBuf>) -> Gate {
     assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
     let (root, conn) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
         .await
@@ -80,7 +84,8 @@ async fn gate() -> Gate {
     let network =
         moss_network::web::Network::new(platform.clone(), config, PathBuf::from("network.json"))
             .unwrap();
-    let app = moss_network::web::router(network, super::routes(platform.clone(), None), ".".into());
+    let app =
+        moss_network::web::router(network, super::routes(platform.clone(), runner), ".".into());
     Gate {
         root,
         platform,
@@ -812,4 +817,78 @@ async fn open_sign_ups(gate: &Gate, admin: Uuid, on: bool) {
         )
         .await
         .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
+async fn approved_devices_linked_herdr_service_marks_agents_unboxed() {
+    let runner = std::env::temp_dir().join(format!("moss-devices-boxed-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&runner).unwrap();
+    moss_agents::confine::record_boundary(&runner, true).unwrap();
+
+    let gate = gate_with_runner(Some(runner.clone())).await;
+    // Earlier tests in the same gate database may leave a link behind.
+    gate.root
+        .execute("DELETE FROM app.agent_links", &[])
+        .await
+        .unwrap();
+    let (owner_id, owner_email) = gate.person(true).await;
+    let (_, other_email) = gate.person(false).await;
+
+    let mut owner_browser = gate.first(&owner_email).await;
+    let mut other_browser = Browser::new(FIREFOX);
+    gate.sign_in(&mut other_browser, &other_email).await;
+
+    // Unlinked on a confined Linux runner: agentsBoxed is true.
+    let (status, reply) = gate.send(&mut owner_browser, "GET", DEVICES, None).await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(
+        reply["agentsBoxed"], true,
+        "confined runner with no linked Herdr service stays boxed: {reply}"
+    );
+
+    // Link a Herdr service via the owning module's public API.
+    let access = safety_core::access::AccessContext::new(owner_id, "devices-gate-link");
+    let cx = safety_core::db::DataContext::open(&gate.platform.app, &access)
+        .await
+        .unwrap();
+    moss_chat_store::agents::link(
+        cx.db(),
+        moss_chat_store::agents::BACKEND_HERDR_SERVICE,
+        "3.1.2",
+    )
+    .await
+    .unwrap();
+    cx.commit().await.unwrap();
+
+    // Linked Herdr service: agentsBoxed is false for both the linked owner and another member.
+    let (status, reply) = gate.send(&mut owner_browser, "GET", DEVICES, None).await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(
+        reply["agentsBoxed"], false,
+        "linked Herdr service must trigger the warning for the linked owner: {reply}"
+    );
+
+    let (status, reply) = gate.send(&mut other_browser, "GET", DEVICES, None).await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(
+        reply["agentsBoxed"], false,
+        "linked Herdr service must trigger the warning for other accounts too: {reply}"
+    );
+
+    // Unlink and confirm agentsBoxed returns to true.
+    let cx = safety_core::db::DataContext::open(&gate.platform.app, &access)
+        .await
+        .unwrap();
+    moss_chat_store::agents::unlink(cx.db()).await.unwrap();
+    cx.commit().await.unwrap();
+
+    let (status, reply) = gate.send(&mut owner_browser, "GET", DEVICES, None).await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(
+        reply["agentsBoxed"], true,
+        "unlinking Herdr restores boxed status: {reply}"
+    );
+
+    let _ = std::fs::remove_dir_all(&runner);
 }
