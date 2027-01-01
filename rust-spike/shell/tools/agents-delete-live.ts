@@ -504,16 +504,22 @@ try {
   }
   try {
     execFileSync("hc", ["server", "stop"], { env: isolatedHerdrEnv, stdio: "ignore" });
-  } catch {}
+  } catch {
+    // ignore cleanup errors
+  }
   if (mossPort) {
     try {
       execFileSync("devports", ["release", mossPort], { stdio: "ignore" });
-    } catch {}
+    } catch {
+      // ignore cleanup errors
+    }
   }
   if (herdrPort) {
     try {
       execFileSync("devports", ["release", herdrPort], { stdio: "ignore" });
-    } catch {}
+    } catch {
+      // ignore cleanup errors
+    }
   }
   rmSync(scratchRuntime, { recursive: true, force: true });
   rmSync(out, { recursive: true, force: true });

@@ -1821,7 +1821,7 @@ pub(crate) mod tests {
         let owner = Uuid::new_v4();
         let access = AccessContext::new(owner, "del-owner");
         let other = AccessContext::new(Uuid::new_v4(), "del-other");
-        let mut overview = Overview {
+        let overview = Overview {
             machines: vec![],
             spaces: vec![Space {
                 id: SpaceId("alpha".into()),
@@ -1879,7 +1879,7 @@ pub(crate) mod tests {
             ],
             artifacts: vec![],
         };
-        let fake = Arc::new(FakeBackend::new(OwnerId(owner), overview.clone(), vec![]));
+        let fake = Arc::new(FakeBackend::new(OwnerId(owner), overview, vec![]));
         let env_on = DeleteTestEnv {
             owner,
             backend: fake.clone(),
@@ -1984,6 +1984,5 @@ pub(crate) mod tests {
         .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(fake.deleted_tasks(), vec!["AL-1", "AL-3"]);
-        let _ = &mut overview;
     }
 }
