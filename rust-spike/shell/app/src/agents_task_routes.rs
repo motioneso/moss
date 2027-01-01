@@ -537,6 +537,10 @@ pub(crate) async fn handle_post_task_send_back_with(
     if task.status != Status::Ready {
         return err_reply(StatusCode::CONFLICT, "Only ready tasks can be sent back");
     }
+    // Send back puts an agent to work again.
+    if let Err(block) = env.check_space(access, &task.space.0).await {
+        return spawn_block_reply(block);
+    }
 
     if let Err(err) = backend
         .task_mutate(&OwnerId(owner), task_ref, TaskChange::SendBack(comment))

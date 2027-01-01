@@ -286,7 +286,6 @@ async fn task_change(
             .map_err(spawn_block_reply)?;
     }
     let settles = matches!(change, TaskChange::Close);
-    let sends_back = matches!(change, TaskChange::SendBack(_));
     let (kind, refused) = change_words(&change);
     backend
         .task_mutate(&owner, task_ref, change)
@@ -294,9 +293,6 @@ async fn task_change(
         .map_err(|err| write_error_reply(err, "Task not found", refused))?;
     if settles {
         env.settle_task(access, task_ref, Verdict::Abandoned).await;
-    }
-    if sends_back {
-        env.count_send_back(access, task_ref).await;
     }
     // Identifiers only, never the comment, note or brief.
     env.log_event(

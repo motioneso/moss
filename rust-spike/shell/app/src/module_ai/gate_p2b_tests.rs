@@ -4,7 +4,9 @@ use super::gate_tests::spawn_recording_provider;
 use super::AiStore;
 use crate::agents_backend::{AgentBackendHolder, BackendConnector};
 use crate::agents_change_routes::{handle_autopilot, handle_task_change};
-use crate::agents_chat_routes::{handle_post_accept, AcceptTaskBody};
+use crate::agents_chat_routes::{
+    handle_post_accept, handle_post_send, AcceptTaskBody, SendAgentChatBody,
+};
 use crate::agents_routes::{handle_get_overview, handle_post_link, handle_put_space, AgentsApi};
 use crate::agents_task_routes::{
     handle_post_space_task_with, handle_post_task_send_back_with, CreateAgentTaskBody,
@@ -13,8 +15,8 @@ use crate::agents_task_routes::{
 use axum::{body::to_bytes, http::StatusCode, response::Response, Json};
 use moss_agent_backend::fake::FakeBackend;
 use moss_agent_backend::{
-    AgentBackend, BackendError, CoordinatorStatus, Health, Machine, Overview, OwnerId, Space,
-    SpaceId, SpawnRoutingPlan, Status,
+    AgentBackend, BackendError, ChatKey, CoordinatorStatus, Health, Machine, Overview, OwnerId,
+    Space, SpaceId, SpawnRoutingPlan, Status,
 };
 use moss_platform_contracts::Actor;
 use moss_platform_routing::{router::RetryReason, Capability, Tier, Turn, TurnRole};
@@ -235,7 +237,7 @@ async fn phase2b_postgres_task_routing_rules_and_outcomes() {
     add_route(&root, owner, ANTHROPIC, "claude-acp", "p2b-one", &sealed).await;
     add_route(&root, owner, OPENAI, "codex-acp", "p2b-two", &sealed).await;
 
-    let overview = Overview {
+    let mut overview = Overview {
         machines: vec![Machine {
             id: "m1".into(),
             label: "Box".into(),
@@ -245,6 +247,8 @@ async fn phase2b_postgres_task_routing_rules_and_outcomes() {
         tasks: vec![],
         artifacts: vec![],
     };
+    // The private space has a coordinator that is not running.
+    overview.spaces[1].coordinator = Some(ChatKey("coord-private".into()));
     let fake = Arc::new(FakeBackend::new(OwnerId(owner), overview.clone(), vec![]));
     fake.set_health(Health::Up {
         version: "fake".into(),
@@ -396,6 +400,36 @@ async fn phase2b_postgres_task_routing_rules_and_outcomes() {
     assert_eq!(read(reply).await.0, StatusCode::CONFLICT);
     let reply = handle_autopilot(&gate.api, &gate.access, "private", br#"{"on":false}"#).await;
     assert_eq!(read(reply).await.0, StatusCode::OK);
+
+    // A message would start a coordinator that is not running.
+    let body = SendAgentChatBody {
+        text: "a private note".into(),
+    };
+    let reply = handle_post_send(&gate.api, &gate.access, "coord-private", Ok(Json(body))).await;
+    assert_eq!(read(reply).await.0, StatusCode::CONFLICT);
+
+    // Send back restarts an agent, so a space tightened since the task was added refuses it.
+    gate.set_status(&errored, Status::Ready).await;
+    gate.policy("open", json!({"max_privacy": "local_only"}))
+        .await;
+    let reply = handle_post_task_send_back_with(
+        &gate.api,
+        &gate.access,
+        &errored,
+        Ok(SendBackTaskBody::default()),
+    )
+    .await;
+    assert_eq!(read(reply).await.0, StatusCode::CONFLICT);
+    gate.policy("open", json!({"max_privacy": null})).await;
+
+    // Routes that no rule lets through start nothing, rather than the backend's own default.
+    gate.fake.set_applies_routing_plan(true);
+    gate.policy("open", json!({"min_effort": "max"})).await;
+    let before = gate.fake.added_plans().len();
+    let (status, body) = gate.add("open", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(gate.fake.added_plans().len(), before);
+    gate.policy("open", json!({"min_effort": null})).await;
 
     // Space rules change one field at a time, and only `null` clears one.
     let rules = gate.policy("open", json!({"min_effort": "low"})).await;

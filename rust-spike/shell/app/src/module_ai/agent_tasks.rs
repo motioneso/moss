@@ -236,14 +236,20 @@ pub(crate) async fn plan_task(
     if !applies {
         return Ok(None);
     }
-    let restricted = {
+    session.keep_agent_routes();
+    // With no route an agent can use, the backend's default is all there is. A pin never
+    // falls back to it.
+    if session.catalog.catalog.routes.is_empty() && retry.is_none() {
         let (_, pinned) = policy_limits(
             &request(space_id, TaskType::Build),
             &session.catalog.catalog,
         );
-        pinned
-    };
-    session.keep_agent_routes();
+        return if pinned {
+            Err(SpawnBlock::NoFit)
+        } else {
+            Ok(None)
+        };
+    }
 
     let mut build = request(space_id, TaskType::Build);
     if let Some(retry) = retry {
@@ -257,10 +263,8 @@ pub(crate) async fn plan_task(
     let receipt = match session.decide(&build).await {
         Ok(receipt) => receipt,
         Err(DecideError::Store(_)) => return Err(SpawnBlock::Unavailable),
-        Err(DecideError::Routing(_)) if restricted || retry.is_some() => {
-            return Err(SpawnBlock::NoFit)
-        }
-        Err(DecideError::Routing(_)) => return Ok(None),
+        // Routes exist and the rules let none through.
+        Err(DecideError::Routing(_)) => return Err(SpawnBlock::NoFit),
     };
     let Some(mut plan) = session.plan(&receipt) else {
         return Err(SpawnBlock::Unavailable);
@@ -268,13 +272,11 @@ pub(crate) async fn plan_task(
     // A review prefers another model family. A space pin still wins.
     let mut review = request(space_id, TaskType::Review);
     review.exclude_family = session.family(&receipt);
-    let pinned_review = policy_limits(&review, &session.catalog.catalog).1;
     session.gate(space_id, TaskType::Review, applies)?;
     match session.decide(&review).await {
         Ok(receipt) => plan.reviewer = session.plan(&receipt).map(Box::new),
         Err(DecideError::Store(_)) => return Err(SpawnBlock::Unavailable),
-        Err(DecideError::Routing(_)) if pinned_review => return Err(SpawnBlock::NoFit),
-        Err(DecideError::Routing(_)) => {}
+        Err(DecideError::Routing(_)) => return Err(SpawnBlock::NoFit),
     }
     Ok(Some(plan))
 }

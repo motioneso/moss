@@ -11,7 +11,7 @@ pub use receipt::{
     RoutingTelemetryStore,
 };
 pub use resolve::{
-    policy_limits, quality, resolve_shadow, resolve_v2, within_pin, within_privacy_bound, Rejected, Rejection,
-    RoutingError,
+    policy_limits, quality, resolve_shadow, resolve_v2, within_pin, within_privacy_bound, Rejected,
+    Rejection, RoutingError,
 };
 pub use types::*;
