@@ -540,7 +540,7 @@
                   </div>
                   <div class="mk-space__cell">
                     <span class="mk-space__label">Main Moss</span>
-                    <span class="jds-badge jds-badge--neutral">Off</span>
+                    <span class="jds-badge jds-badge--amber">Ask first</span>
                   </div>
                 </div>
               </div>
@@ -707,10 +707,48 @@
                         <div class="cd-diff">
                           <span class="cd-diff__commit">a84f2c1</span>
                           <span>PR #412</span>
-                          <span>6 files</span>
                           <span class="cd-diff__add">+142</span>
                           <span class="cd-diff__del">&minus;38</span>
                         </div>
+                        <details class="cd-files">
+                          <summary>
+                            6 changed files
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="16"
+                              height="16"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="m6 9 6 6 6-6"></path>
+                            </svg>
+                          </summary>
+                          <ul class="cd-files__list">
+                            <li class="cd-files__item">
+                              <span>shell/app/src/chat_approvals.rs</span
+                              ><span class="jds-badge jds-badge--red">Safety</span>
+                            </li>
+                            <li class="cd-files__item">
+                              <span>shell/app/src/agents_chat_routes.rs</span
+                              ><span class="jds-badge jds-badge--red">Safety</span>
+                            </li>
+                            <li class="cd-files__item"><span>shell/ui/src/chat_cards.rs</span></li>
+                            <li class="cd-files__item">
+                              <span>shell/ui/src/agent_notice_cards.rs</span>
+                            </li>
+                            <li class="cd-files__item">
+                              <span>packages/shared/src/app-map-rust-chat.ts</span>
+                            </li>
+                            <li class="cd-files__item">
+                              <span>tests/unit/approval-timeout.test.ts</span>
+                            </li>
+                          </ul>
+                        </details>
                         <div class="mk-warn" role="alert">
                           <svg
                             xmlns="http://www.w3.org/2000/svg"
