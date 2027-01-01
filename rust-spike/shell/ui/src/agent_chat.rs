@@ -254,7 +254,8 @@ async fn fetch_agent_chat(key: &str) -> ChatFetchOutcome {
     if status == 401 {
         #[cfg(target_arch = "wasm32")]
         crate::api::signed_out();
-        return ChatFetchOutcome::Forbidden;
+        // The browser may still be signed in, so the chat keeps polling.
+        return ChatFetchOutcome::Failed("Could not reach Moss. Try again.".to_string());
     }
     if status == 403 {
         return ChatFetchOutcome::Forbidden;

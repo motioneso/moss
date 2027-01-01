@@ -91,7 +91,8 @@ async fn read_operation(id: &str) -> Result<Option<ModuleOperation>, ()> {
     }
     if response.status() == 401 {
         crate::api::signed_out();
-        return Ok(None);
+        // The browser may still be signed in, so the page offers to check again.
+        return Err(());
     }
     if !response.ok() {
         return Err(());

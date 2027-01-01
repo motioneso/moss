@@ -2,7 +2,7 @@
 //!
 //! Every rule lives in [`safety_core::devices`]. No reply carries a token, a hash or a sign-in id.
 //! Approving, denying, renaming and removing need an approved device. Each newly approved device
-//! is announced in the owner's Main chat.
+//! is announced in the owner's Main chat, except the browser that creates the account.
 
 use std::path::PathBuf;
 use std::sync::Arc;

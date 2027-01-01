@@ -181,6 +181,12 @@ fn MineList(is_admin: bool) -> impl IntoView {
 
     let load = Callback::new(move |_| {
         spawn_local(async move {
+            // The server command and Ask to approve need the email, so a failed read is retried.
+            if email.try_with_untracked(String::is_empty) == Some(true) {
+                if let Ok(me) = crate::api::get_json::<Me>("/api/me").await {
+                    let _ = email.try_set(me.user.email);
+                }
+            }
             let fresh = crate::api::get_json::<Mine>(LIST).await;
             // A failed poll keeps the list already on screen.
             let shown = mine.try_with_untracked(|m| matches!(m, Some(Ok(_))));
@@ -197,11 +203,6 @@ fn MineList(is_admin: bool) -> impl IntoView {
         });
     });
     load.run(());
-    spawn_local(async move {
-        if let Ok(me) = crate::api::get_json::<Me>("/api/me").await {
-            let _ = email.try_set(me.user.email);
-        }
-    });
     if let Ok(handle) =
         leptos::leptos_dom::helpers::set_interval_with_handle(move || load.run(()), POLL)
     {
