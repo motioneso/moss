@@ -29,6 +29,12 @@ Edge builds include the stable history below plus the user-facing changes alread
 the current edge image. This section is intentionally build-bundled so it never advertises a
 feature that is not present in the image you are running.
 
+### 2026-12-31
+
+#### Changed
+
+- **Agents follow your chosen model.** Chat agents now use the model and effort level picked for them, keep private work on local routes, and count what they spend against your budget. [PR #4896](https://github.com/motioneso/moss/pull/4896)
+
 ### 2026-12-26
 
 #### Fixed
