@@ -394,7 +394,7 @@ jobs:
     name: Rust gate (${{ matrix.module }} / ${{ matrix.suite }})
     # Playwright currently supports Ubuntu 24.04, not the newer ubuntu-latest image.
     runs-on: ${{ ((matrix.module == 'calendar' && matrix.suite == 'server') || (matrix.module == 'host' && (matrix.suite == 'phase6-catalog-screens' || matrix.suite == 'phase6-install-screens' || matrix.suite == 'phase6-lifecycle-screens' || matrix.suite == 'phase6-trust-screens' || matrix.suite == 'phase6-exit-journey'))) && 'ubuntu-24.04' || 'ubuntu-latest' }}
-    timeout-minutes: ${{ needs.changes.outputs.rust_tier == 'pull_request' && 60 || 120 }}
+    timeout-minutes: ${{ needs.changes.outputs.rust_tier == 'pull_request' && matrix.suite != 'update-engine' && 60 || 120 }}
     needs: changes
     if: needs.changes.outputs.rust_entries != '[]'
     strategy:
@@ -463,6 +463,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/assembly-bin"
           ln -s /usr/bin/python3 "$RUNNER_TEMP/assembly-bin/python3"
           echo "$RUNNER_TEMP/assembly-bin" >> "$GITHUB_PATH"
+
+      - name: Provision the update engine's database build dependencies
+        if: matrix.module == 'host' && matrix.suite == 'update-engine'
+        run: sudo apt-get update && sudo apt-get install -y bison flex libicu-dev zlib1g-dev libzstd-dev
 
       - name: Disk before
         run: df -h / /tmp

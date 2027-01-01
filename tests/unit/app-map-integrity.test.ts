@@ -148,6 +148,7 @@ describe("app-map integrity and truthfulness", () => {
       "rust-notifications",
       "rust-agents",
       "rust-agents-space",
+      "rust-agents-ai-rules",
       "rust-agents-artifact",
       "rust-agents-move",
       "rust-settings",

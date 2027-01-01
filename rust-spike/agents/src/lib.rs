@@ -13,6 +13,7 @@ pub mod hello;
 pub mod ipc;
 pub mod launch;
 pub mod local_sockets;
+pub mod opencode_config;
 mod opencode_folder;
 pub mod policy;
 pub mod redact;

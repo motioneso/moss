@@ -4,6 +4,7 @@
 Disposable CI only. No screenshots, production database, real keys or user data.
 """
 import argparse
+import contextlib
 import copy
 import http.server
 import json
@@ -37,25 +38,47 @@ class Rollback(Runner):
         plan = json.loads(self.plan.read_text())
         del plan['pauseAfterSnapshot']
         self.plan.write_text(json.dumps(plan))
+        # The trial reads the module list only for a server with an owner. The module loader
+        # records the owner a little after sign-up, so wait for that before stopping the server.
+        def owner_recorded():
+            try:
+                return bool(json.loads((self.instance / 'modules.json').read_text()).get('admin_user_id'))
+            except ValueError:
+                return False
+        wait_until(owner_recorded, 'the module list has an owner for the trial to read as', self.server)
+        self.install_module()
         self.stop_live()
         self.baseline = self.root / 'baseline'
         self.copy_fixture(self.instance, self.baseline)
         self.saved_cookies = copy.deepcopy(list(self.cookies))
+
+    def module_data(self):
+        return Path(json.loads((self.instance / 'modules.json').read_text())['data'])
+
+    def install_module(self):
+        # Every trial in this proof then reads a module list and loads a module.
+        registry = self.root / 'registry'
+        signer = self.args.bin / 'examples' / ('signed_registry' + EXE)
+        key = subprocess.check_output([signer, registry], text=True).strip()
+        programs = self.programs / 'versions/7.0.0'
+        # The server hands its installer the same one-run login. It is never printed or filed.
+        urls = subprocess.check_output([programs / ('moss-db' + EXE), 'credentials', '--module-install',
+                                        '--root', self.instance / 'database'])
+        argv = [programs / ('moss-server' + EXE), 'install-module', '--instance', self.instance,
+                '--registry-id', 'sample-registry', '--registry-folder', registry, '--root-key', key,
+                '--first-party-key', key, '--approve', 'sample.counter']
+        done = subprocess.run(list(map(str, argv)), capture_output=True, text=True, timeout=600,
+                              env=dict(os.environ, MOSS_INSTALL_DATABASE_URL=json.loads(urls)['install_url']))
+        if done.returncode:
+            # The installer's reason is the only clue on CI. Addresses are cut out of it.
+            print('INSTALL:', re.sub(r'\S+://\S+', '<address>', done.stderr)[-400:], flush=True)
+        expect(done.returncode == 0, 'the sample module installs')
 
     def copy_fixture(self, source, target):
         if os.name == 'nt':
             command([self.tool('update-probe'), 'copy-fixture', source, target])
         else:
             shutil.copytree(source, target)
-
-    @staticmethod
-    def remove_fixture(folder):
-        # Python 3.12 raises if a runtime cleanup removes an enumerated child first.
-        # Match 3.13's missing-child behavior, but keep every other error visible.
-        def missing_child(_operation, name, error):
-            if not isinstance(error, FileNotFoundError) or Path(name) == folder:
-                raise error
-        shutil.rmtree(folder, onexc=missing_child)
 
     def stop_live(self):
         expect(self.stop_fixture(), 'fixture servers and databases stop')
@@ -147,51 +170,168 @@ class Rollback(Runner):
                 pass
         time.sleep(.25)
 
-    def migration_failure(self):
-        self.reset()
+    @contextlib.contextmanager
+    def replaced_release(self, change):
+        """Signs 7.1.0 again after `change` edits its files, then puts the good feed back."""
         package = self.feed_root / '7.1.0.tar'
-        failing = self.feed_root / 'failing-7.1.0.tar'
+        replaced = self.feed_root / 'replaced-7.1.0.tar'
         source = self.root / 'release.json'
         original_source = source.read_bytes()
         signed = {n: (self.feed_root / n).read_bytes() for n in ['index.json', 'index.json.sig']}
         trust = (self.root / 'trust.txt').read_bytes()
-        candidate = self.root / 'failing-build'
+        candidate = self.root / 'replaced-build'
+        output = self.root / 'replaced-signed'
         try:
             candidate.mkdir()
             with tarfile.open(package) as archive:
                 archive.extractall(candidate, filter='data')
-            migration = candidate / 'schema/packages/settings/sql/9998_phase7_update_proof.sql'
-            migration.write_text('SELECT 1 / 0; -- deliberately failing N+1 migration\n')
+            change(candidate)
             # Keep published archives in place: Windows can refuse renaming an open file.
-            with tarfile.open(failing, 'w') as archive:
+            with tarfile.open(replaced, 'w') as archive:
                 for file in sorted(candidate.rglob('*')):
                     if file.is_file():
                         archive.add(file, arcname=file.relative_to(candidate), recursive=False)
-            output = self.root / 'failed-signed'
             inputs = json.loads(original_source)
-            inputs[0].update(file=str(failing), url=self.feed_url + '/failing-7.1.0.tar')
+            inputs[0].update(file=str(replaced), url=self.feed_url + '/replaced-7.1.0.tar')
             source.write_text(json.dumps(inputs))
             command([self.tool('moss-app-update'), 'release', source, output, '1'])
             for name in ['index.json', 'index.json.sig']:
                 shutil.copy2(output / name, self.feed_root / name)
             shutil.copy2(output / 'public-key.txt', self.root / 'trust.txt')
-            updater = self.spawn([self.tool('moss-update'), 'apply', self.plan])
-            self.updater = updater
-            expect(updater.wait(timeout=900) == 1, 'deliberately failing signed migration is refused')
-            expect('app_update_failed_rolled_back' in Path(self.log_handles[-1].name).read_text(),
-                   'failed migration reports that the previous version is running')
-            self.journal = next(self.root.glob('update-*/journal.jsonl'))
-            steps = [r['step'] for r in self.records()]
-            expect('migrate-intent' in steps and 'migrated' not in steps and 'rolled-back' in steps,
-                   'migration failure automatically restores the original generation')
-            self.restart('7.0.0')
-            expect(not (self.instance / 'update-fenced').exists(), 'rolled back N accepts work again')
+            yield
         finally:
             source.write_bytes(original_source)
             for name, value in signed.items():
                 (self.feed_root / name).write_bytes(value)
             (self.root / 'trust.txt').write_bytes(trust)
             shutil.rmtree(candidate, ignore_errors=True)
+            shutil.rmtree(output, ignore_errors=True)
+
+    def apply_update(self):
+        self.updater = self.spawn([self.tool('moss-update'), 'apply', self.plan])
+        return self.updater
+
+    def selected(self):
+        return (self.programs / 'current').read_text().strip()
+
+    def refused_steps(self):
+        expect('app_update_failed_rolled_back' in Path(self.updater.moss_log).read_text(),
+               'the failed update reports that the previous version is running')
+        self.journal = next(self.root.glob('update-*/journal.jsonl'))
+        return [r['step'] for r in self.records()]
+
+    def migration_failure(self):
+        self.reset()
+        def fail(build):
+            migration = build / 'schema/packages/settings/sql/9998_phase7_update_proof.sql'
+            migration.write_text('SELECT 1 / 0; -- deliberately failing N+1 migration\n')
+        with self.replaced_release(fail):
+            expect(self.apply_update().wait(timeout=900) == 1, 'deliberately failing signed migration is refused')
+            steps = self.refused_steps()
+            expect('migrate-intent' in steps and 'migrated' not in steps and 'rolled-back' in steps,
+                   'migration failure automatically restores the original generation')
+            self.restart('7.0.0')
+            expect(not (self.instance / 'update-fenced').exists(), 'rolled back N accepts work again')
+
+    def refused_build(self, file, refused):
+        self.reset()
+        command([self.tool('backup-fixture'), 'write', '--instance', self.instance, '--name', 'accepted', '--hold-ms', '0'])
+        # Migration and database checks pass without this file.
+        with self.replaced_release(lambda build: (build / file).unlink()):
+            updater = self.apply_update()
+            wait_until(lambda: updater.poll() is not None or self.selected() == '7.1.0',
+                       'the broken build is decided', seconds=900)
+            expect(self.selected() == '7.0.0', refused)
+            expect(updater.wait(timeout=600) == 1, 'the broken build is refused')
+            steps = self.refused_steps()
+            expect('checked' in steps and 'trial-intent' in steps and 'trial-passed' not in steps
+                   and 'program-selected' not in steps and 'rolled-back' in steps,
+                   'the trial start stops the update before the switch')
+        self.restart('7.0.0')
+        command([self.tool('update-probe'), 'verify-accepted', self.instance])
+        expect(True, 'the last write survives the refused build')
+
+    def trial_broken_build(self):
+        # The server refuses to start without its sign-in page.
+        self.refused_build('web/index.html', 'a build that cannot start never goes live')
+
+    def trial_missing_page_file(self):
+        # The server starts, and only the trial's look at the sign-in page finds the gap.
+        self.refused_build('web/app.css', 'a build missing a page file never goes live')
+        expect('the trial start failed: app_files' in Path(self.updater.moss_log).read_text(),
+               'the refusal names the missing app files')
+
+    def trial_broken_module(self):
+        self.reset()
+        data = self.module_data()
+        # Damage the module only after the running server has loaded it.
+        wait_until(lambda: any((data / 'compiled-code').glob('*')), 'N loaded the module', self.server)
+        for blob in (data / 'modules/blobs/sha256').iterdir():
+            blob.write_bytes(b'damaged')
+        updater = self.apply_update()
+        wait_until(lambda: updater.poll() is not None or self.selected() == '7.1.0',
+                   'the damaged module is decided', seconds=900)
+        expect(self.selected() == '7.0.0', 'a module the new version cannot load keeps the old version')
+        expect(updater.wait(timeout=600) == 1, 'the update with a damaged module is refused')
+        steps = self.refused_steps()
+        expect('trial-intent' not in steps, 'a damaged module is refused before the timed start')
+        expect('checked' in steps and 'program-selected' not in steps and 'rolled-back' in steps,
+               'the module build stops the update before the switch')
+        expect('the trial start failed: modules' in Path(self.updater.moss_log).read_text(),
+               'the refusal names the modules')
+        self.restart('7.0.0')
+
+    def trial_slow_build(self):
+        self.reset()
+        self.begin('modules-building')
+        time.sleep(75)
+        expect(self.updater.poll() is None and self.records()[-1]['step'] == 'checked',
+               'a slow module build is not cut off at 60 seconds')
+        self.pause.unlink()
+        expect(self.updater.wait(timeout=600) == 0 and self.selected() == '7.1.0',
+               'the update goes on after a slow module build')
+
+    def trial_hang(self):
+        self.reset()
+        self.begin('trial-running')
+        started = self.journal.stat().st_mtime  # The last record is trial-intent.
+        expect(self.records()[-1]['step'] == 'trial-intent', 'the trial is running')
+        wait_until(lambda: any(r['step'] == 'rollback-intent' for r in self.records()),
+                   'the hung trial is given up', seconds=300)
+        elapsed = time.time() - started
+        print(f'TRIAL LIMIT: given up after {elapsed:.1f} seconds', flush=True)
+        expect(55 <= elapsed <= 80, 'a hung trial stops at 60 seconds')
+        self.pause.unlink(missing_ok=True)
+        expect(self.updater.wait(timeout=600) == 1, 'the hung trial is refused')
+        steps = self.refused_steps()
+        expect('trial-passed' not in steps and 'program-selected' not in steps, 'a hung build never goes live')
+        self.restart('7.0.0')
+
+    def trial_safety(self):
+        self.reset()
+        expect(self.apply_update().wait(timeout=900) == 0,
+               'a write during the trial is refused, so a good build goes live')
+        self.journal = next(self.root.glob('update-*/journal.jsonl'))
+        expect('trial-passed' in [r['step'] for r in self.records()], 'the journal records the passed trial')
+        wait_until(lambda: (self.instance / 'running.json').exists(), 'N+1 started', seconds=600)
+        server = self.programs / 'versions/7.1.0' / ('moss-server' + EXE)
+        done = subprocess.run([server, 'trial', '--instance', self.instance],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=180)
+        print('UNFENCED TRIAL:', done.returncode, done.stdout.strip()[-80:], flush=True)
+        expect(done.returncode != 0 and 'moss-trial failed not_fenced' in done.stdout.splitlines(),
+               'the trial refuses a folder that is not fenced')
+
+    def trial_quiet(self):
+        self.reset()
+        self.begin('trial-running')
+        staged = next(self.root.glob('update-*/staged/*/*'))
+        time.sleep(5)  # Longer than the job runner's two-second poll.
+        expect(not (staged / 'running.json').exists() and not (self.instance / 'running.json').exists(),
+               'no running record exists during the trial')
+        workers = int(command([self.tool('update-probe'), 'worker-connections', staged]))
+        expect(workers == 0, 'no job runs during the trial')
+        self.pause.unlink()
+        expect(self.updater.wait(timeout=900) == 0, 'the released trial passes')
 
     def accepted_write(self):
         self.reset()
@@ -333,6 +473,20 @@ class Rollback(Runner):
         self.prepare()
         if self.args.case in ['all', 'migration']:
             self.migration_failure()
+        if self.args.case in ['all', 'trial', 'trial-broken']:
+            self.trial_broken_build()
+        if self.args.case in ['all', 'trial', 'trial-pages']:
+            self.trial_missing_page_file()
+        if self.args.case in ['all', 'trial', 'trial-modules']:
+            self.trial_broken_module()
+        if self.args.case in ['all', 'trial', 'trial-slow-build']:
+            self.trial_slow_build()
+        if self.args.case in ['all', 'trial', 'trial-hang']:
+            self.trial_hang()
+        if self.args.case in ['all', 'trial', 'trial-safety']:
+            self.trial_safety()
+        if self.args.case in ['all', 'trial', 'trial-quiet']:
+            self.trial_quiet()
         if self.args.case in ['all', 'kills']:
             self.kill_cases()
             self.recovery_kills()
@@ -383,7 +537,7 @@ def main():
     parser.add_argument('--peer-port', type=int, default=5198)
     parser.add_argument('--feed-port', type=int, default=5197)
     parser.add_argument('--action-port', type=int, default=5199)
-    parser.add_argument('--case', choices=['all', 'migration', 'kills', 'resume', 'accepted-write', 'recovery', 'outbound', 'cohort'], default='all')
+    parser.add_argument('--case', choices=['all', 'migration', 'trial', 'trial-broken', 'trial-pages', 'trial-modules', 'trial-slow-build', 'trial-hang', 'trial-safety', 'trial-quiet', 'kills', 'resume', 'accepted-write', 'recovery', 'outbound', 'cohort'], default='all')
     parser.add_argument('--resume-deadline', type=int, default=900)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()

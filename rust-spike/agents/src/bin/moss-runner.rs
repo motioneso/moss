@@ -331,9 +331,12 @@ async fn main() {
         );
     }
 
-    // Settings reads this to decide whether to warn.
+    // Settings reads these to decide whether to warn.
     let closed = runner.closes_local_sockets();
     moss_agents::confine::record_local_sockets(&cfg.root, closed)
+        .unwrap_or_else(|e| die(&format!("root: {e}")));
+    let boxed = moss_agents::confine::boxed(status.enforced, closed, accounts.any_person_home());
+    moss_agents::confine::record_boundary(&cfg.root, boxed)
         .unwrap_or_else(|e| die(&format!("root: {e}")));
     eprintln!(
         "moss-runner: local sockets for agents: {}",

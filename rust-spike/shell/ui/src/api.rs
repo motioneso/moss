@@ -20,6 +20,24 @@ fn try_again(path: &str, status: u16) -> bool {
     status == 429 || (status == 503 && path.starts_with("/api/m/"))
 }
 
+/// Leaves for the sign-in page once the browser is confirmed signed out. Signing in again ends
+/// the old session, so a request already on its way can be refused while the browser holds, or
+/// is about to hold, a good one.
+pub(crate) fn signed_out() {
+    wasm_bindgen_futures::spawn_local(async {
+        for pause in [0, 2000] {
+            wait(pause).await;
+            match Request::get("/api/me").send().await {
+                Ok(response) if response.status() == 401 => {}
+                _ => return,
+            }
+        }
+        if let Some(window) = web_sys::window() {
+            let _ = window.location().set_href("/sign-in");
+        }
+    });
+}
+
 /// A read, asked again while the server is busy or still starting.
 async fn read(path: &str) -> Result<gloo_net::http::Response, String> {
     let mut tries = 0;
@@ -46,9 +64,7 @@ async fn get<T: DeserializeOwned>(path: &str) -> Result<T, String> {
     let response = read(path).await?;
     if !response.ok() {
         if response.status() == 401 {
-            if let Some(window) = web_sys::window() {
-                let _ = window.location().set_href("/sign-in");
-            }
+            signed_out();
         }
         return Err(trouble(response.status()));
     }
@@ -112,9 +128,7 @@ pub async fn get_optional<T: DeserializeOwned>(path: &str) -> Result<Option<T>, 
     }
     if !response.ok() {
         if response.status() == 401 {
-            if let Some(window) = web_sys::window() {
-                let _ = window.location().set_href("/sign-in");
-            }
+            signed_out();
         }
         return Err(trouble(response.status()));
     }
@@ -297,9 +311,7 @@ pub async fn send_message(text: String, attachment_ids: Vec<String>) -> Result<C
 /// The server's own sentence when it refuses, else a plain fallback.
 async fn failure(response: gloo_net::http::Response) -> String {
     if response.status() == 401 {
-        if let Some(window) = web_sys::window() {
-            let _ = window.location().set_href("/sign-in");
-        }
+        signed_out();
     }
     match response.json::<serde_json::Value>().await {
         Ok(v) => v["error"]

@@ -6,6 +6,8 @@
 //! All three are linked account only, check their target against the live overview and are blocked
 //! from `app.callAction` (`SelfAuthority`). No body here can name a delete.
 
+use crate::agents_task_routes::spawn_block_reply;
+use crate::module_ai::agent_tasks::Verdict;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -277,11 +279,21 @@ async fn task_change(
         .find(|t| t.reference == task_ref)
         .ok_or_else(|| err_reply(StatusCode::NOT_FOUND, "Task not found"))?;
     let change = checked_change(body, task.status, task.agent_running)?;
+    // Resume starts an agent.
+    if matches!(change, TaskChange::Resume) {
+        env.check_space(access, &task.space.0)
+            .await
+            .map_err(spawn_block_reply)?;
+    }
+    let settles = matches!(change, TaskChange::Close);
     let (kind, refused) = change_words(&change);
     backend
         .task_mutate(&owner, task_ref, change)
         .await
         .map_err(|err| write_error_reply(err, "Task not found", refused))?;
+    if settles {
+        env.settle_task(access, task_ref, Verdict::Abandoned).await;
+    }
     // Identifiers only, never the comment, note or brief.
     env.log_event(
         access,
@@ -355,6 +367,11 @@ async fn autopilot(
     let (backend, overview) = live(env, &owner).await?;
     if !overview.spaces.iter().any(|s| s.id.0 == space_id) {
         return Err(err_reply(StatusCode::NOT_FOUND, "Space not found"));
+    }
+    if body.on {
+        env.check_space(access, space_id)
+            .await
+            .map_err(spawn_block_reply)?;
     }
     // The overview doesn't say which machine is local, so the backend decides that.
     backend

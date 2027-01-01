@@ -38,6 +38,7 @@ use tokio_postgres::error::SqlState;
 use uuid::Uuid;
 
 use crate::agents_backend::AgentBackendHolder;
+use crate::module_ai::agent_tasks::{self, RoutingPatch};
 use crate::{Accounts, HOST_JOBS};
 
 #[derive(Clone)]
@@ -227,10 +228,14 @@ pub async fn get_overview(
     handle_get_overview(&AgentsApi::from_accounts(&accounts), &access).await
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Default, Deserialize)]
 pub struct UpdateSpaceBody {
-    learn_facts: bool,
+    learn_facts: Option<bool>,
+    #[serde(flatten)]
+    routing: RoutingPatch,
+    /// Anything else in the body, which refuses the request.
+    #[serde(flatten)]
+    unknown: HashMap<String, Value>,
 }
 
 pub async fn put_space(
@@ -969,6 +974,15 @@ pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Respon
     )
 }
 
+/// Adds each space's AI rules, or `null` for a space without any.
+fn with_routing(mut payload: Value, routing: &HashMap<String, Value>) -> Value {
+    for space in payload["spaces"].as_array_mut().into_iter().flatten() {
+        let rules = space["id"].as_str().and_then(|id| routing.get(id));
+        space["routing"] = rules.cloned().unwrap_or(Value::Null);
+    }
+    payload
+}
+
 pub(crate) async fn load_overview_value(
     api: &AgentsApi,
     access: &AccessContext,
@@ -1001,12 +1015,21 @@ pub(crate) async fn load_overview_value(
                         "Agents unavailable",
                     ));
                 };
+                let Ok(routing) = agent_tasks::space_routing(cx.db()).await else {
+                    return Err(err_reply(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Agents unavailable",
+                    ));
+                };
                 let _ = cx.commit().await;
                 let learn_facts: HashMap<String, bool> = stored
                     .into_iter()
                     .map(|s| (s.space_id, s.learn_facts))
                     .collect();
-                return Ok(overview_payload(&overview, &health, &learn_facts));
+                return Ok(with_routing(
+                    overview_payload(&overview, &health, &learn_facts),
+                    &routing,
+                ));
             }
             Err(BackendError::WrongOwner) => {
                 return Err(err_reply(
@@ -1031,8 +1054,17 @@ pub(crate) async fn load_overview_value(
             "Agents unavailable",
         ));
     };
+    let Ok(routing) = agent_tasks::space_routing(cx.db()).await else {
+        return Err(err_reply(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Agents unavailable",
+        ));
+    };
     let _ = cx.commit().await;
-    Ok(offline_overview_payload(&stored, &health))
+    Ok(with_routing(
+        offline_overview_payload(&stored, &health),
+        &routing,
+    ))
 }
 
 pub async fn handle_get_overview(api: &AgentsApi, access: &AccessContext) -> Response {
@@ -1055,65 +1087,78 @@ pub async fn handle_put_space(
     let Ok(Json(body)) = body else {
         return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
     };
+    if !body.unknown.is_empty()
+        || !body.routing.is_valid()
+        || (body.learn_facts.is_none() && body.routing.is_empty())
+    {
+        return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
+    }
     let owner = match require_linked_owner(&api.database, access).await {
         Ok(id) => id,
         Err(reply) => return reply,
     };
+    let unavailable = || err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
 
     let Ok(cx) = DataContext::open(&api.database, access).await else {
-        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+        return unavailable();
     };
-    match agents::set_learn_facts(cx.db(), space_id, body.learn_facts).await {
-        Ok(Some(space)) => {
-            if cx.commit().await.is_err() {
-                return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
-            }
-            return json_reply(
-                StatusCode::OK,
-                json!({
-                    "space": {
-                        "id": space.space_id,
-                        "name": space.name,
-                        "learn_facts": space.learn_facts,
-                    }
-                }),
-            );
-        }
-        Ok(None) => {
-            drop(cx);
-        }
-        Err(_) => return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable"),
-    }
-
-    // Space not persisted yet; if the live backend knows it, seed and update it.
-    let live_name = if let Some(backend) = api.backend.get().await {
-        backend.overview(&OwnerId(owner)).await.ok().and_then(|ov| {
-            ov.spaces
-                .into_iter()
-                .find(|s| s.id.0 == space_id)
-                .map(|s| s.name)
-        })
-    } else {
+    let Ok(stored) = agents::spaces(cx.db()).await else {
+        return unavailable();
+    };
+    drop(cx);
+    // A space not persisted yet is saved if the live backend knows it.
+    let live_name = if stored.iter().any(|s| s.space_id == space_id) {
         None
-    };
-    let Some(name) = live_name else {
-        return err_reply(StatusCode::NOT_FOUND, "Space not found");
+    } else {
+        let found = match api.backend.get().await {
+            Some(backend) => backend.overview(&OwnerId(owner)).await.ok().and_then(|ov| {
+                ov.spaces
+                    .into_iter()
+                    .find(|s| s.id.0 == space_id)
+                    .map(|s| s.name)
+            }),
+            None => None,
+        };
+        let Some(name) = found else {
+            return err_reply(StatusCode::NOT_FOUND, "Space not found");
+        };
+        Some(name)
     };
 
     let Ok(cx) = DataContext::open(&api.database, access).await else {
-        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+        return unavailable();
     };
-    if agents::upsert_space(cx.db(), space_id, &name)
-        .await
-        .is_err()
-    {
-        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    if let Some(name) = &live_name {
+        if agents::upsert_space(cx.db(), space_id, name).await.is_err() {
+            return unavailable();
+        }
     }
-    let Ok(Some(space)) = agents::set_learn_facts(cx.db(), space_id, body.learn_facts).await else {
-        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    if let Some(learn_facts) = body.learn_facts {
+        if agents::set_learn_facts(cx.db(), space_id, learn_facts)
+            .await
+            .is_err()
+        {
+            return unavailable();
+        }
+    }
+    if !body.routing.is_empty()
+        && agent_tasks::save_space_routing(cx.db(), space_id, &body.routing)
+            .await
+            .is_err()
+    {
+        return unavailable();
+    }
+    let (Ok(stored), Ok(routing)) = (
+        agents::spaces(cx.db()).await,
+        agent_tasks::space_routing(cx.db()).await,
+    ) else {
+        return unavailable();
+    };
+    let Some(space) = stored.into_iter().find(|s| s.space_id == space_id) else {
+        return unavailable();
     };
     if cx.commit().await.is_err() {
-        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+        return unavailable();
     }
     json_reply(
         StatusCode::OK,
@@ -1122,6 +1167,7 @@ pub async fn handle_put_space(
                 "id": space.space_id,
                 "name": space.name,
                 "learn_facts": space.learn_facts,
+                "routing": routing.get(space_id).cloned().unwrap_or(Value::Null),
             }
         }),
     )
@@ -1427,7 +1473,10 @@ mod tests {
                 &api,
                 &acc_admin1,
                 "alpha",
-                Ok(Json(UpdateSpaceBody { learn_facts: true })),
+                Ok(Json(UpdateSpaceBody {
+                    learn_facts: Some(true),
+                    ..Default::default()
+                })),
             )
             .await,
         )
@@ -1440,7 +1489,10 @@ mod tests {
                 &api,
                 &acc_member,
                 "alpha",
-                Ok(Json(UpdateSpaceBody { learn_facts: false })),
+                Ok(Json(UpdateSpaceBody {
+                    learn_facts: Some(false),
+                    ..Default::default()
+                })),
             )
             .await,
         )

@@ -198,6 +198,14 @@ const PANES: [PaneDef; 17] = [
     },
     PaneDef {
         group: "you",
+        slug: "devices",
+        label: "Devices",
+        icon: "smartphone",
+        href: "/settings/devices",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "you",
         slug: "data",
         label: "Your data",
         icon: "download",
@@ -267,14 +275,6 @@ const PANES: [PaneDef; 17] = [
         icon: "refresh-cw",
         href: "/settings/updates",
         access: PaneAccess::Admin,
-    },
-    PaneDef {
-        group: "server",
-        slug: "devices",
-        label: "Devices",
-        icon: "smartphone",
-        href: "/settings/devices",
-        access: PaneAccess::Everyone,
     },
     PaneDef {
         group: "server",
@@ -406,12 +406,12 @@ mod tests {
                 "appearance",
                 "assistant",
                 "alerts",
+                "devices",
                 "data",
                 "activity",
                 "whatsnew",
                 "ai",
                 "modules",
-                "devices",
                 "desktop",
                 "servers"
             ]
@@ -427,6 +427,7 @@ mod tests {
                 "appearance",
                 "assistant",
                 "alerts",
+                "devices",
                 "data",
                 "activity",
                 "whatsnew",
@@ -436,7 +437,6 @@ mod tests {
                 "sharing",
                 "backups",
                 "updates",
-                "devices",
                 "log",
                 "desktop",
                 "servers"
