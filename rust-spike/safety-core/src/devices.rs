@@ -44,7 +44,7 @@ impl Level {
 }
 
 /// Proof that a request came from an approved device. Only [`talker`] makes one.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct Talker {
     device_id: Uuid,
 }

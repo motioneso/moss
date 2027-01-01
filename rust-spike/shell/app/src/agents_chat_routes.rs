@@ -9,19 +9,25 @@ use crate::module_ai::agent_tasks::Verdict;
 use std::sync::Arc;
 
 use axum::extract::{rejection::JsonRejection, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::{Extension, Json};
 use moss_agent_backend::{BackendError, ChatKey, MessageKind, OwnerId, Sender, Status};
-use moss_chat_store::agents::{self, AgentSender, ThreadKind};
+use moss_chat_store::agents::{
+    self, ActionOutcome, ActionTargetKind, AgentAction, AgentSender, ThreadKind,
+};
 use moss_shell_contract::is_herdr_coordinator_setup;
 use safety_core::access::AccessContext;
 use safety_core::db::DataContext;
+use safety_core::devices::{self, Level, Talker};
 use safety_core::server_log::{self, Target};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
-use crate::agents_routes::{err_reply, json_reply, require_linked_owner, secs, AgentsApi};
+use crate::agents_routes::{
+    backend_action_outcome, err_reply, json_reply, require_linked_owner, secs, AgentsApi,
+};
 use crate::Accounts;
 
 const UNCERTAIN_REPLY: &str = "No reply from Herdr. Check before you try again.";
@@ -105,23 +111,38 @@ fn kind_str(kind: MessageKind) -> &'static str {
 pub async fn get_chat(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    headers: HeaderMap,
     Path(key): Path<String>,
 ) -> Response {
-    handle_get_chat(&AgentsApi::from_accounts(&accounts), &access, &key).await
+    let Ok(level) =
+        devices::device_level(&accounts.platform, &headers, access.actor_user_id()).await
+    else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    handle_get_chat_for_level(&AgentsApi::from_accounts(&accounts), &access, &key, level).await
 }
 
 pub async fn post_send(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(key): Path<String>,
     body: Result<Json<SendAgentChatBody>, JsonRejection>,
 ) -> Response {
-    handle_post_send(&AgentsApi::from_accounts(&accounts), &access, &key, body).await
+    handle_post_send_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        &key,
+        body,
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 pub async fn post_accept(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(task_ref): Path<String>,
     body: axum::body::Bytes,
 ) -> Response {
@@ -130,11 +151,12 @@ pub async fn post_accept(
     } else {
         serde_json::from_slice::<AcceptTaskBody>(&body).map_err(|_| ())
     };
-    handle_post_accept(
+    handle_post_accept_with_device(
         &AgentsApi::from_accounts(&accounts),
         &access,
         &task_ref,
         parsed,
+        talker.map(|Extension(t)| t.device_id()),
     )
     .await
 }
@@ -144,6 +166,7 @@ async fn stored_chat_fallback(
     access: &AccessContext,
     key: &str,
     backend_down: bool,
+    level: Level,
 ) -> Response {
     let Ok(cx) = DataContext::open(&api.database, access).await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
@@ -180,6 +203,7 @@ async fn stored_chat_fallback(
             "key": key,
             "source": "stored",
             "reachable": false,
+            "level": level.as_str(),
             "is_coordinator": is_coordinator,
             "can_send": false,
             "space_name": space_name,
@@ -202,6 +226,15 @@ async fn stored_chat_fallback(
 }
 
 pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str) -> Response {
+    handle_get_chat_for_level(api, access, key, Level::Talk).await
+}
+
+pub async fn handle_get_chat_for_level(
+    api: &AgentsApi,
+    access: &AccessContext,
+    key: &str,
+    level: Level,
+) -> Response {
     let owner = match require_linked_owner(&api.database, access).await {
         Ok(id) => id,
         Err(reply) => return reply,
@@ -210,7 +243,7 @@ pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str)
         return err_reply(StatusCode::BAD_REQUEST, "Chat key is required");
     }
     let Some(backend) = api.backend.get().await else {
-        return stored_chat_fallback(api, access, key, true).await;
+        return stored_chat_fallback(api, access, key, true, level).await;
     };
     let overview = match backend.overview(&OwnerId(owner)).await {
         Ok(ov) => ov,
@@ -221,7 +254,7 @@ pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str)
             );
         }
         Err(BackendError::Down | BackendError::WrongVersion(_)) => {
-            return stored_chat_fallback(api, access, key, true).await;
+            return stored_chat_fallback(api, access, key, true, level).await;
         }
         Err(_) => return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable"),
     };
@@ -254,10 +287,10 @@ pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str)
             );
         }
         Err(BackendError::Down | BackendError::WrongVersion(_)) => {
-            return stored_chat_fallback(api, access, key, true).await;
+            return stored_chat_fallback(api, access, key, true, level).await;
         }
         Err(BackendError::NotFound) => {
-            return stored_chat_fallback(api, access, key, false).await;
+            return stored_chat_fallback(api, access, key, false, level).await;
         }
         Err(_) => return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable"),
     };
@@ -285,8 +318,9 @@ pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str)
             "key": key,
             "source": "live",
             "reachable": true,
+            "level": level.as_str(),
             "is_coordinator": is_coordinator,
-            "can_send": is_coordinator,
+            "can_send": is_coordinator && level == Level::Talk,
             "space_name": space_name,
             "task_ref": task_match.map(|t| t.reference.as_str()),
             "task_title": task_match.map(|t| t.title.as_str()),
@@ -318,6 +352,16 @@ pub async fn handle_post_send(
     access: &AccessContext,
     key: &str,
     body: Result<Json<SendAgentChatBody>, JsonRejection>,
+) -> Response {
+    handle_post_send_with_device(api, access, key, body, None).await
+}
+
+pub async fn handle_post_send_with_device(
+    api: &AgentsApi,
+    access: &AccessContext,
+    key: &str,
+    body: Result<Json<SendAgentChatBody>, JsonRejection>,
+    device_id: Option<Uuid>,
 ) -> Response {
     // Check linked-account ownership before inspecting the request body so non-linked accounts
     // always receive 403 rather than 400.
@@ -370,12 +414,30 @@ pub async fn handle_post_send(
         }
     }
 
+    let action_id = match api
+        .record_action_start(
+            access,
+            AgentAction::Send,
+            Some((ActionTargetKind::Chat, key)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+
     if let Err(err) = backend
         .send(&OwnerId(owner), &ChatKey(key.to_string()), &body.text)
         .await
     {
+        api.record_action_finish(access, action_id, backend_action_outcome(&err))
+            .await;
         return send_backend_error_reply(err);
     }
+
+    api.record_action_finish(access, action_id, ActionOutcome::Done)
+        .await;
 
     // Fixed server log entry: never includes message text or private content.
     server_log::note(
@@ -395,6 +457,16 @@ pub async fn handle_post_accept(
     access: &AccessContext,
     task_ref: &str,
     body: Result<AcceptTaskBody, ()>,
+) -> Response {
+    handle_post_accept_with_device(api, access, task_ref, body, None).await
+}
+
+pub async fn handle_post_accept_with_device(
+    api: &AgentsApi,
+    access: &AccessContext,
+    task_ref: &str,
+    body: Result<AcceptTaskBody, ()>,
+    device_id: Option<Uuid>,
 ) -> Response {
     // Check linked-account ownership first so non-linked accounts always get 403.
     let owner = match require_linked_owner(&api.database, access).await {
@@ -443,9 +515,26 @@ pub async fn handle_post_accept(
         return err_reply(StatusCode::CONFLICT, "Only ready tasks can be accepted");
     }
 
+    let action_id = match api
+        .record_action_start(
+            access,
+            AgentAction::TaskAccept,
+            Some((ActionTargetKind::Task, task_ref)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+
     if let Err(err) = backend.accept(&OwnerId(owner), task_ref, comment).await {
+        api.record_action_finish(access, action_id, backend_action_outcome(&err))
+            .await;
         return accept_backend_error_reply(err);
     }
+    api.record_action_finish(access, action_id, ActionOutcome::Done)
+        .await;
     api.settle_task(access, task_ref, Verdict::Accepted).await;
 
     // Fixed server log entry: never includes free-text comment.

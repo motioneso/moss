@@ -23,8 +23,23 @@ struct Call {
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct AgentActionItem {
+    id: String,
+    at: String,
+    label: String,
+    #[serde(default)]
+    target: Option<String>,
+    device: String,
+    outcome: String,
+}
+
+#[derive(Deserialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
 struct Calls {
     items: Vec<Call>,
+    #[serde(default)]
+    agent_actions: Vec<AgentActionItem>,
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -74,20 +89,34 @@ fn call_meta(call: &Call) -> String {
     parts.join(" · ")
 }
 
+fn action_meta(action: &AgentActionItem) -> String {
+    let mut parts = Vec::new();
+    if let Some(target) = action.target.as_deref().filter(|t| !t.is_empty()) {
+        parts.push(target.to_string());
+    }
+    if !action.device.is_empty() {
+        parts.push(action.device.clone());
+    }
+    let when = moment(&action.at);
+    if !when.is_empty() {
+        parts.push(when);
+    }
+    parts.join(" · ")
+}
+
 #[component]
 pub fn ActivityPane() -> impl IntoView {
     let show = RwSignal::new("all".to_string());
-    let calls = RwSignal::new(None::<Result<Vec<Call>, String>>);
+    let data = RwSignal::new(None::<Result<Calls, String>>);
     Effect::new(move |_| {
         let filter = show.get();
         spawn_local(async move {
             let path = format!("/api/me/activity?show={filter}");
-            let list = crate::api::get_json::<Calls>(&path)
+            let read = crate::api::get_json::<Calls>(&path)
                 .await
-                .map(|c| c.items)
                 .map_err(|_| "Activity could not be loaded.".to_string());
             if show.get_untracked() == filter {
-                calls.set(Some(list));
+                data.set(Some(read));
             }
         });
     });
@@ -95,6 +124,42 @@ pub fn ActivityPane() -> impl IntoView {
     view! {
         <div class="catalog-page you-pane">
         <PaneHead title="Activity" />
+        <section class="jds-setting-section" aria-labelledby="you-agent-actions">
+            <div class="jds-setting-section__head">
+                <h2 id="you-agent-actions" class="jds-setting-section__title">"Agent actions"</h2>
+            </div>
+            {move || match data.get() {
+                None => view! { <p class="jds-load" role="status">"Loading activity"</p> }.into_any(),
+                Some(Err(_)) => view! { <SectionWait what="activity" failed=true /> }.into_any(),
+                Some(Ok(loaded)) if loaded.agent_actions.is_empty() => view! {
+                    <p class="jds-hint">"No agent actions yet"</p>
+                }.into_any(),
+                Some(Ok(loaded)) => view! {
+                    <ul class="jds-rows" data-agent-actions="true">
+                        {loaded.agent_actions.into_iter().map(|action| {
+                            let meta = action_meta(&action);
+                            let outcome = action.outcome.clone();
+                            view! {
+                                <li data-id=action.id>
+                                    <div class="jds-rows__main">
+                                        <span class="jds-rows__title">{action.label}</span>
+                                        <span class="jds-rows__detail">
+                                            {meta}
+                                            {match outcome.as_str() {
+                                                "started" => view! { " · " <span>"Result not recorded"</span> }.into_any(),
+                                                "unknown" => view! { " · " <span>"Result unknown"</span> }.into_any(),
+                                                "failed" => view! { " · " <span class="you-failed">"Failed"</span> }.into_any(),
+                                                _ => ().into_any(),
+                                            }}
+                                        </span>
+                                    </div>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
         <section class="jds-setting-section" aria-labelledby="you-activity">
             <div class="jds-setting-section__head">
                 <h2 id="you-activity" class="jds-setting-section__title">"Model calls"</h2>
@@ -106,15 +171,15 @@ pub fn ActivityPane() -> impl IntoView {
                     ]
                     on_change=Callback::new(move |next| show.set(next)) />
             </div>
-            {move || match calls.get() {
+            {move || match data.get() {
                 None => view! { <p class="jds-load" role="status">"Loading activity"</p> }.into_any(),
                 Some(Err(_)) => view! { <SectionWait what="activity" failed=true /> }.into_any(),
-                Some(Ok(list)) if list.is_empty() => view! {
+                Some(Ok(loaded)) if loaded.items.is_empty() => view! {
                     <p class="jds-hint">"No model calls yet"</p>
                 }.into_any(),
-                Some(Ok(list)) => view! {
+                Some(Ok(loaded)) => view! {
                     <ul class="jds-rows">
-                        {list.into_iter().map(|call| {
+                        {loaded.items.into_iter().map(|call| {
                             let meta = call_meta(&call);
                             view! {
                                 <li data-id=call.id>

@@ -51,6 +51,7 @@ mod chat_provenance;
 mod chat_replay;
 mod chat_saved;
 mod data_export;
+mod device_access;
 mod device_routes;
 #[cfg(test)]
 mod f116_security_tests;
@@ -696,7 +697,10 @@ async fn assemble(
     }));
     let private = private.merge(yolo_routes::routes(platform.app.clone()));
     let private = private.merge(profile_settings::routes(platform.clone()));
-    let private = private.merge(activity_settings::routes(platform.clone()));
+    let private = private.merge(activity_settings::routes(
+        platform.clone(),
+        Some(data.agents.clone()),
+    ));
     let private = private.merge(assistant_settings::routes(platform.app.clone()));
     let private = private.merge(safety_core::admin::routes().with_state(platform.clone()));
     let private = private.merge(admin_devices::routes(platform.clone()));

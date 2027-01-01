@@ -17,13 +17,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{rejection::JsonRejection, Path, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use chrono::{SecondsFormat, Utc};
 use moss_agent_backend::{BackendError, Health, Overview, OwnerId, Status};
 use moss_chat_store::agents::{
-    self, AgentImportRun, AgentSpace, ImportState, BACKEND_HERDR_SERVICE,
+    self, ActionOutcome, ActionTargetKind, AgentAction, AgentImportRun, AgentSpace, ImportState,
+    BACKEND_HERDR_SERVICE,
 };
 use moss_host_jobs::{agents_export_file, agents_import};
 use moss_network::config::Config;
@@ -31,6 +32,7 @@ use moss_network::instance;
 use moss_platform_jobs::Queue;
 use safety_core::access::AccessContext;
 use safety_core::db::{DataContext, Database};
+use safety_core::devices::{self, Level, Talker};
 use safety_core::server_log::{self, Target};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -55,6 +57,58 @@ impl AgentsApi {
             backend: accounts.agents.clone(),
             queue: HOST_JOBS.get().cloned(),
         }
+    }
+
+    /// Writes a `started` row to `app.agent_action_log` before a write runs. If this write fails,
+    /// the handler must return the 503 reply and never call the backend.
+    pub(crate) async fn record_action_start(
+        &self,
+        access: &AccessContext,
+        action: AgentAction,
+        target: Option<(ActionTargetKind, &str)>,
+        device_id: Option<Uuid>,
+    ) -> Result<Uuid, Response> {
+        let unavailable = || {
+            err_reply(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Could not record this action. Nothing was done",
+            )
+        };
+        let Ok(cx) = DataContext::open(&self.database, access).await else {
+            return Err(unavailable());
+        };
+        let Ok(id) = agents::start_action(cx.db(), action, target, device_id).await else {
+            return Err(unavailable());
+        };
+        if cx.commit().await.is_err() {
+            return Err(unavailable());
+        }
+        Ok(id)
+    }
+
+    /// Updates a `started` row to `done`, `failed`, or `unknown`. If this second write fails,
+    /// the row stays `started`, which Activity displays as "Result not recorded".
+    pub(crate) async fn record_action_finish(
+        &self,
+        access: &AccessContext,
+        action_id: Uuid,
+        outcome: ActionOutcome,
+    ) {
+        if let Ok(cx) = DataContext::open(&self.database, access).await {
+            if agents::finish_action(cx.db(), action_id, outcome)
+                .await
+                .is_ok()
+            {
+                let _ = cx.commit().await;
+            }
+        }
+    }
+}
+
+pub(crate) fn backend_action_outcome(err: &BackendError) -> ActionOutcome {
+    match err {
+        BackendError::Uncertain => ActionOutcome::Unknown,
+        _ => ActionOutcome::Failed,
     }
 }
 
@@ -210,22 +264,40 @@ pub(crate) async fn require_linked_owner(
 pub async fn get_link(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    headers: HeaderMap,
 ) -> Response {
-    handle_get_link(&AgentsApi::from_accounts(&accounts), &access).await
+    let Ok(level) =
+        devices::device_level(&accounts.platform, &headers, access.actor_user_id()).await
+    else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    handle_get_link_for_level(&AgentsApi::from_accounts(&accounts), &access, level).await
 }
 
 pub async fn post_link(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
 ) -> Response {
-    handle_post_link(&AgentsApi::from_accounts(&accounts), &access).await
+    handle_post_link_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 pub async fn get_overview(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    headers: HeaderMap,
 ) -> Response {
-    handle_get_overview(&AgentsApi::from_accounts(&accounts), &access).await
+    let Ok(level) =
+        devices::device_level(&accounts.platform, &headers, access.actor_user_id()).await
+    else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    handle_get_overview_for_level(&AgentsApi::from_accounts(&accounts), &access, level).await
 }
 
 #[derive(Default, Deserialize)]
@@ -241,10 +313,18 @@ pub struct UpdateSpaceBody {
 pub async fn put_space(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(id): Path<String>,
     body: Result<Json<UpdateSpaceBody>, JsonRejection>,
 ) -> Response {
-    handle_put_space(&AgentsApi::from_accounts(&accounts), &access, &id, body).await
+    handle_put_space_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        &id,
+        body,
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 pub async fn get_thread_messages(
@@ -264,23 +344,42 @@ pub struct StartImportBody {
 pub async fn post_import(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     body: Result<Json<StartImportBody>, JsonRejection>,
 ) -> Response {
-    handle_post_import(&AgentsApi::from_accounts(&accounts), &access, body).await
+    handle_post_import_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        body,
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 pub async fn post_import_pause(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
 ) -> Response {
-    handle_post_import_pause(&AgentsApi::from_accounts(&accounts), &access).await
+    handle_post_import_pause_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 pub async fn post_import_resume(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
 ) -> Response {
-    handle_post_import_resume(&AgentsApi::from_accounts(&accounts), &access).await
+    handle_post_import_resume_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 pub async fn get_import(
@@ -475,6 +574,15 @@ pub async fn handle_post_import(
     access: &AccessContext,
     body: Result<Json<StartImportBody>, JsonRejection>,
 ) -> Response {
+    handle_post_import_with_device(api, access, body, None).await
+}
+
+pub async fn handle_post_import_with_device(
+    api: &AgentsApi,
+    access: &AccessContext,
+    body: Result<Json<StartImportBody>, JsonRejection>,
+    device_id: Option<Uuid>,
+) -> Response {
     let Ok(Json(body)) = body else {
         return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
     };
@@ -514,12 +622,33 @@ pub async fn handle_post_import(
             );
         }
     }
+    let _ = cx.commit().await;
+
+    let action_id = match api
+        .record_action_start(access, AgentAction::ImportStart, None, device_id)
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+
+    let Ok(cx) = DataContext::open(&api.database, access).await else {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
     let run = match agents::create_import_run(cx.db(), body.import_notes).await {
         Ok(row) => row,
         Err(err) if err.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
             return err_reply(StatusCode::CONFLICT, "An import run is already active");
         }
-        Err(_) => return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable"),
+        Err(_) => {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
+            return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+        }
     };
     if server_log::record(
         &cx,
@@ -533,10 +662,14 @@ pub async fn handle_post_import(
     .await
     .is_err()
     {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
     note_import_enqueued(run.id);
     if cx.commit().await.is_err() {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
     if agents_import::enqueue_import(queue, owner, run.id)
@@ -553,8 +686,12 @@ pub async fn handle_post_import(
             .await;
             let _ = fail_cx.commit().await;
         }
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Could not schedule import");
     }
+    api.record_action_finish(access, action_id, ActionOutcome::Done)
+        .await;
     json_reply(
         StatusCode::ACCEPTED,
         json!({ "run": import_run_json(&run) }),
@@ -562,6 +699,14 @@ pub async fn handle_post_import(
 }
 
 pub async fn handle_post_import_pause(api: &AgentsApi, access: &AccessContext) -> Response {
+    handle_post_import_pause_with_device(api, access, None).await
+}
+
+pub async fn handle_post_import_pause_with_device(
+    api: &AgentsApi,
+    access: &AccessContext,
+    device_id: Option<Uuid>,
+) -> Response {
     if let Err(reply) = require_linked_owner(&api.database, access).await {
         return reply;
     }
@@ -578,11 +723,37 @@ pub async fn handle_post_import_pause(api: &AgentsApi, access: &AccessContext) -
         }
         Err(reply) => return reply,
     }
+    let has_running = matches!(
+        agents::latest_import_run(cx.db()).await,
+        Ok(Some(ref r)) if r.state == ImportState::Running
+    );
+    let _ = cx.commit().await;
+    if !has_running {
+        return err_reply(StatusCode::CONFLICT, "No running import to pause");
+    }
+
+    let action_id = match api
+        .record_action_start(access, AgentAction::ImportPause, None, device_id)
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+
+    let Ok(cx) = DataContext::open(&api.database, access).await else {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
     let Ok(paused) = agents::pause_latest_import_run(cx.db()).await else {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
     let Some(run) = paused else {
         let _ = cx.commit().await;
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::CONFLICT, "No running import to pause");
     };
     if server_log::record(
@@ -594,15 +765,29 @@ pub async fn handle_post_import_pause(api: &AgentsApi, access: &AccessContext) -
     .await
     .is_err()
     {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
     if cx.commit().await.is_err() {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
+    api.record_action_finish(access, action_id, ActionOutcome::Done)
+        .await;
     json_reply(StatusCode::OK, json!({ "run": import_run_json(&run) }))
 }
 
 pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) -> Response {
+    handle_post_import_resume_with_device(api, access, None).await
+}
+
+pub async fn handle_post_import_resume_with_device(
+    api: &AgentsApi,
+    access: &AccessContext,
+    device_id: Option<Uuid>,
+) -> Response {
     let owner = match require_linked_owner(&api.database, access).await {
         Ok(id) => id,
         Err(reply) => return reply,
@@ -626,11 +811,37 @@ pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) 
         }
         Err(reply) => return reply,
     }
+    let has_paused = matches!(
+        agents::latest_import_run(cx.db()).await,
+        Ok(Some(ref r)) if r.state == ImportState::Paused
+    );
+    let _ = cx.commit().await;
+    if !has_paused {
+        return err_reply(StatusCode::CONFLICT, "No paused import to resume");
+    }
+
+    let action_id = match api
+        .record_action_start(access, AgentAction::ImportResume, None, device_id)
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+
+    let Ok(cx) = DataContext::open(&api.database, access).await else {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
     let Ok(resumed) = agents::resume_latest_import_run(cx.db()).await else {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
     let Some(run) = resumed else {
         let _ = cx.commit().await;
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::CONFLICT, "No paused import to resume");
     };
     if server_log::record(
@@ -642,10 +853,14 @@ pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) 
     .await
     .is_err()
     {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
     note_import_enqueued(run.id);
     if cx.commit().await.is_err() {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
     if agents_import::enqueue_import(queue, owner, run.id)
@@ -656,8 +871,12 @@ pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) 
             let _ = agents::pause_import_run_by_id(rollback_cx.db(), run.id).await;
             let _ = rollback_cx.commit().await;
         }
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Could not schedule import");
     }
+    api.record_action_finish(access, action_id, ActionOutcome::Done)
+        .await;
     json_reply(StatusCode::OK, json!({ "run": import_run_json(&run) }))
 }
 
@@ -761,6 +980,14 @@ pub async fn handle_get_import_exports(api: &AgentsApi, access: &AccessContext) 
 }
 
 pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Response {
+    handle_get_link_for_level(api, access, Level::Talk).await
+}
+
+pub async fn handle_get_link_for_level(
+    api: &AgentsApi,
+    access: &AccessContext,
+    level: Level,
+) -> Response {
     let Ok(cx) = DataContext::open(&api.database, access).await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
@@ -781,6 +1008,7 @@ pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Respons
                 "is_linked_account": false,
                 "is_admin": is_admin,
                 "can_link": is_admin,
+                "level": level.as_str(),
                 "health": { "state": "unlinked" },
             }),
         );
@@ -799,12 +1027,21 @@ pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Respons
             "is_linked_account": owner_id == access.actor_user_id(),
             "is_admin": is_admin,
             "can_link": false,
+            "level": level.as_str(),
             "health": health_json(&health),
         }),
     )
 }
 
 pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Response {
+    handle_post_link_with_device(api, access, None).await
+}
+
+pub async fn handle_post_link_with_device(
+    api: &AgentsApi,
+    access: &AccessContext,
+    device_id: Option<Uuid>,
+) -> Response {
     let Ok(cx) = DataContext::open(&api.database, access).await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
@@ -832,45 +1069,57 @@ pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Respon
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
 
+    let action_id = match api
+        .record_action_start(access, AgentAction::Link, None, device_id)
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+
     let actor = OwnerId(access.actor_user_id());
     let backend = match api.backend.connect_for(actor).await {
         Ok(b) => b,
-        Err(BackendError::Down) => {
-            return err_reply(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "herdr service is not reachable",
-            );
-        }
-        Err(BackendError::WrongVersion(found)) => {
-            return err_reply(
-                StatusCode::BAD_GATEWAY,
-                &format!("Unsupported herdr service version {found}"),
-            );
-        }
-        Err(BackendError::Refused(_)) => {
-            safety_core::diag::step("agents", "link_refused");
-            return err_reply(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "herdr service refused the connection",
-            );
-        }
-        Err(_) => {
-            return err_reply(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Could not connect to herdr service",
-            );
+        Err(err) => {
+            api.record_action_finish(access, action_id, backend_action_outcome(&err))
+                .await;
+            return match err {
+                BackendError::Down => err_reply(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "herdr service is not reachable",
+                ),
+                BackendError::WrongVersion(found) => err_reply(
+                    StatusCode::BAD_GATEWAY,
+                    &format!("Unsupported herdr service version {found}"),
+                ),
+                BackendError::Refused(_) => {
+                    safety_core::diag::step("agents", "link_refused");
+                    err_reply(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "herdr service refused the connection",
+                    )
+                }
+                _ => err_reply(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Could not connect to herdr service",
+                ),
+            };
         }
     };
 
     let version = match backend.health().await {
         Health::Up { version } => version,
         Health::WrongVersion { found } => {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
             return err_reply(
                 StatusCode::BAD_GATEWAY,
                 &format!("Unsupported herdr service version {found}"),
             );
         }
         Health::Down { .. } => {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
             return err_reply(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "herdr service is not reachable",
@@ -881,27 +1130,41 @@ pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Respon
     let initial_overview = backend.overview(&actor).await.ok();
 
     let Ok(cx) = DataContext::open(&api.database, access).await else {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
     match actor_is_admin(&cx).await {
         Ok(true) => {}
         Ok(false) => {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
             return err_reply(
                 StatusCode::FORBIDDEN,
                 "Instance admin permission is required",
             );
         }
-        Err(reply) => return reply,
+        Err(reply) => {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
+            return reply;
+        }
     }
     let link = match agents::link(cx.db(), BACKEND_HERDR_SERVICE, &version).await {
         Ok(row) => row,
         Err(err) if err.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
             return err_reply(
                 StatusCode::CONFLICT,
                 "herdr is already linked to an account",
             );
         }
-        Err(_) => return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable"),
+        Err(_) => {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
+            return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+        }
     };
 
     if let Some(ov) = &initial_overview {
@@ -910,6 +1173,8 @@ pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Respon
                 .await
                 .is_err()
             {
+                api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                    .await;
                 return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
             }
         }
@@ -917,9 +1182,15 @@ pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Respon
 
     let account_name = match user_display_name(&cx, access.actor_user_id()).await {
         Ok(name) => name,
-        Err(reply) => return reply,
+        Err(reply) => {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
+            return reply;
+        }
     };
     let Ok(main_thread) = moss_chat_store::ensure_main(cx.db()).await else {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
     let notice_id = Uuid::new_v4();
@@ -936,6 +1207,8 @@ pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Respon
     .await
     .is_err()
     {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
 
@@ -951,14 +1224,20 @@ pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Respon
     .await
     .is_err()
     {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
 
     if cx.commit().await.is_err() {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
 
     api.backend.set(backend).await;
+    api.record_action_finish(access, action_id, ActionOutcome::Done)
+        .await;
     safety_core::diag::step("agents", "linked");
 
     json_reply(
@@ -1068,12 +1347,23 @@ pub(crate) async fn load_overview_value(
 }
 
 pub async fn handle_get_overview(api: &AgentsApi, access: &AccessContext) -> Response {
+    handle_get_overview_for_level(api, access, Level::Talk).await
+}
+
+pub async fn handle_get_overview_for_level(
+    api: &AgentsApi,
+    access: &AccessContext,
+    level: Level,
+) -> Response {
     let owner = match require_linked_owner(&api.database, access).await {
         Ok(id) => id,
         Err(reply) => return reply,
     };
     match load_overview_value(api, access, owner).await {
-        Ok(payload) => json_reply(StatusCode::OK, payload),
+        Ok(mut payload) => {
+            payload["level"] = json!(level.as_str());
+            json_reply(StatusCode::OK, payload)
+        }
         Err(reply) => reply,
     }
 }
@@ -1083,6 +1373,16 @@ pub async fn handle_put_space(
     access: &AccessContext,
     space_id: &str,
     body: Result<Json<UpdateSpaceBody>, JsonRejection>,
+) -> Response {
+    handle_put_space_with_device(api, access, space_id, body, None).await
+}
+
+pub async fn handle_put_space_with_device(
+    api: &AgentsApi,
+    access: &AccessContext,
+    space_id: &str,
+    body: Result<Json<UpdateSpaceBody>, JsonRejection>,
+    device_id: Option<Uuid>,
 ) -> Response {
     let Ok(Json(body)) = body else {
         return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
@@ -1125,11 +1425,28 @@ pub async fn handle_put_space(
         Some(name)
     };
 
+    let action_id = match api
+        .record_action_start(
+            access,
+            AgentAction::SpaceSettings,
+            Some((ActionTargetKind::Space, space_id)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+
     let Ok(cx) = DataContext::open(&api.database, access).await else {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return unavailable();
     };
     if let Some(name) = &live_name {
         if agents::upsert_space(cx.db(), space_id, name).await.is_err() {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
             return unavailable();
         }
     }
@@ -1138,6 +1455,8 @@ pub async fn handle_put_space(
             .await
             .is_err()
         {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
             return unavailable();
         }
     }
@@ -1146,20 +1465,30 @@ pub async fn handle_put_space(
             .await
             .is_err()
     {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return unavailable();
     }
     let (Ok(stored), Ok(routing)) = (
         agents::spaces(cx.db()).await,
         agent_tasks::space_routing(cx.db()).await,
     ) else {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return unavailable();
     };
     let Some(space) = stored.into_iter().find(|s| s.space_id == space_id) else {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return unavailable();
     };
     if cx.commit().await.is_err() {
+        api.record_action_finish(access, action_id, ActionOutcome::Failed)
+            .await;
         return unavailable();
     }
+    api.record_action_finish(access, action_id, ActionOutcome::Done)
+        .await;
     json_reply(
         StatusCode::OK,
         json!({

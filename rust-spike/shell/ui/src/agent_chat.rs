@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use crate::agents_drawer::SseHealthEvent;
 use crate::agents_drawer::{encode_uri_part, ActiveAgentChat};
 use crate::agents_task_controls::stop_agent;
-use crate::frame::Icon;
+use crate::frame::{Icon, Navigate};
 use crate::icons;
 
 const POLL_WORKING: Duration = Duration::from_secs(2);
@@ -43,11 +43,17 @@ pub struct AgentChatMessage {
     pub settled: bool,
 }
 
+fn default_look() -> String {
+    "look".to_string()
+}
+
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct AgentChatViewData {
     pub key: String,
     pub source: String,
     pub reachable: bool,
+    #[serde(default = "default_look")]
+    pub level: String,
     pub is_coordinator: bool,
     pub can_send: bool,
     #[serde(default)]
@@ -190,6 +196,7 @@ pub fn mark_chat_offline(
             key: active.key.clone(),
             source: "stored".to_string(),
             reachable: false,
+            level: "look".to_string(),
             is_coordinator: active.is_coordinator,
             can_send: false,
             space_name: Some(active.space_name.clone()),
@@ -230,6 +237,7 @@ fn sender_label(sender: &str) -> &'static str {
 struct SendFailure {
     message: String,
     uncertain: bool,
+    approval_required: bool,
 }
 
 enum ChatFetchOutcome {
@@ -284,20 +292,23 @@ async fn send_agent_message(key: &str, text: &str) -> Result<(), SendFailure> {
         .map_err(|_| SendFailure {
             message: "Could not reach Moss. Try again.".to_string(),
             uncertain: false,
+            approval_required: false,
         })?
         .send()
         .await
         .map_err(|_| SendFailure {
             message: "Could not reach Moss. Try again.".to_string(),
             uncertain: false,
+            approval_required: false,
         })?;
     if !response.ok() {
         let status = response.status();
         let uncertain = status == 504;
-        let msg = response
-            .json::<Value>()
-            .await
-            .ok()
+        let body = response.json::<Value>().await.ok();
+        let approval_required = status == 403
+            && body.as_ref().and_then(|v| v["code"].as_str()) == Some("device_approval_required");
+        let msg = body
+            .as_ref()
             .and_then(|v| v["error"].as_str().map(str::to_owned))
             .unwrap_or_else(|| {
                 if uncertain {
@@ -309,6 +320,7 @@ async fn send_agent_message(key: &str, text: &str) -> Result<(), SendFailure> {
         return Err(SendFailure {
             message: msg,
             uncertain,
+            approval_required,
         });
     }
     Ok(())
@@ -397,6 +409,8 @@ pub fn AgentChatView(
     let sending = RwSignal::new(false);
     let stream_live = RwSignal::new(false);
     let stopping = RwSignal::new(false);
+    let approval_locked = RwSignal::new(false);
+    let nav = use_context::<Navigate>();
     let body_ref = NodeRef::<html::Div>::new();
     let pinned_to_bottom = StoredValue::new(true);
     let poll_gen = StoredValue::new(0u64);
@@ -445,6 +459,7 @@ pub fn AgentChatView(
         at_end.set_value(true);
         load_error.set(None);
         send_error.set(None);
+        approval_locked.set(false);
 
         run_coalesced_refresh(
             current.clone(),
@@ -452,6 +467,7 @@ pub fn AgentChatView(
             data,
             live_unfinished,
             load_error,
+            approval_locked,
             stream_live,
             poll_gen,
             fetch_in_flight,
@@ -482,6 +498,7 @@ pub fn AgentChatView(
                             data,
                             live_unfinished,
                             load_error,
+                            approval_locked,
                             stream_live,
                             poll_gen,
                             fetch_in_flight,
@@ -502,6 +519,7 @@ pub fn AgentChatView(
                         data,
                         live_unfinished,
                         load_error,
+                        approval_locked,
                         stream_live,
                         poll_gen,
                         fetch_in_flight,
@@ -553,6 +571,7 @@ pub fn AgentChatView(
                                     data,
                                     live_unfinished,
                                     load_error,
+                                    approval_locked,
                                     stream_live,
                                     poll_gen,
                                     fetch_in_flight,
@@ -575,6 +594,7 @@ pub fn AgentChatView(
                                     data,
                                     live_unfinished,
                                     load_error,
+                                    approval_locked,
                                     stream_live,
                                     poll_gen,
                                     fetch_in_flight,
@@ -653,6 +673,7 @@ pub fn AgentChatView(
                         data,
                         live_unfinished,
                         load_error,
+                        approval_locked,
                         stream_live,
                         poll_gen,
                         fetch_in_flight,
@@ -666,7 +687,17 @@ pub fn AgentChatView(
                     if draft.get_untracked().is_empty() {
                         draft.set(text);
                     }
-                    send_error.set(Some(err.message));
+                    if err.approval_required {
+                        approval_locked.set(true);
+                        data.update(|opt| {
+                            if let Some(d) = opt.as_mut() {
+                                d.level = "look".to_string();
+                                d.can_send = false;
+                            }
+                        });
+                    } else {
+                        send_error.set(Some(err.message));
+                    }
                     if err.uncertain {
                         // Never repeat a write after Uncertain: refresh immediately so the user
                         // sees whether the message landed.
@@ -676,6 +707,7 @@ pub fn AgentChatView(
                             data,
                             live_unfinished,
                             load_error,
+                            approval_locked,
                             stream_live,
                             poll_gen,
                             fetch_in_flight,
@@ -713,6 +745,7 @@ pub fn AgentChatView(
                         data,
                         live_unfinished,
                         load_error,
+                        approval_locked,
                         stream_live,
                         poll_gen,
                         fetch_in_flight,
@@ -722,20 +755,48 @@ pub fn AgentChatView(
                         stream_slot,
                     );
                 }
-                Err(err) => send_error.set(Some(err.message)),
+                Err(err) => {
+                    if err.approval_required {
+                        approval_locked.set(true);
+                        data.update(|opt| {
+                            if let Some(d) = opt.as_mut() {
+                                d.level = "look".to_string();
+                                d.can_send = false;
+                            }
+                        });
+                    } else {
+                        send_error.set(Some(err.message));
+                    }
+                }
             }
             stopping.set(false);
         });
     };
-    let can_stop =
-        Memo::new(move |_| data.with(|d| d.as_ref().is_some_and(|v| v.working && v.can_send)));
+    let can_write_chat = Memo::new(move |_| {
+        !approval_locked.get()
+            && data.with(|d| d.as_ref().is_some_and(|v| v.can_send && v.level == "talk"))
+    });
+    let is_device_look = Memo::new(move |_| {
+        approval_locked.get()
+            || data.with(|d| {
+                d.as_ref()
+                    .is_some_and(|v| v.is_coordinator && v.level != "talk")
+            })
+    });
+    let can_stop = Memo::new(move |_| {
+        can_write_chat.get() && data.with(|d| d.as_ref().is_some_and(|v| v.working))
+    });
 
     view! {
         <div class="chatd-agentbar" data-agent-bar="true">
             <span class="chatd-agentbar__meta">
                 {move || {
                     let view_data = data.get();
-                    let can_send = view_data.as_ref().map_or(active.get().is_coordinator, |d| d.can_send);
+                    let locked = approval_locked.get();
+                    let can_send = !locked
+                        && view_data.as_ref().map_or(active.get().is_coordinator, |d| {
+                            d.can_send && d.level == "talk"
+                        });
                     let unmarked = view_data.as_ref().is_some_and(|d| d.unmarked_senders);
                     let program = view_data
                         .as_ref()
@@ -856,19 +917,20 @@ pub fn AgentChatView(
                     }.into_any()
                 }}
                 // Outside the thread's own redraw, so typed answers survive each poll.
-                <Show when=move || data.get().is_some_and(|d| d.is_coordinator && d.can_send)>
+                <Show when=move || data.get().is_some_and(|d| d.is_coordinator && d.reachable)>
                     <crate::agent_asks::AskList
                         coordinator=Signal::derive(move || active.get().key)
                         thread=Signal::derive(move || data.track())
                         cards=cards
                         scrolled=scrolled
                         covered=covered
+                        can_answer=can_write_chat
                     />
                 </Show>
             </div>
         </div>
 
-        <Show when=move || data.get().is_some_and(|d| d.can_send)>
+        <Show when=move || can_write_chat.get()>
             <div class="chatd-overlay-background">
                 <div class="chatd__composer" data-agent-composer="true">
                     {move || send_error.get().map(|e| view! { <p class="jds-hint jds-hint--error" role="alert">{e}</p> })}
@@ -902,6 +964,38 @@ pub fn AgentChatView(
                 </div>
             </div>
         </Show>
+
+        <Show when=move || !can_write_chat.get() && is_device_look.get()>
+            <div class="chatd-overlay-background">
+                <div class="chatd__composer" data-agent-lock-footer="true">
+                    <div class="chatd-lockbar" role="status" data-agent-lockbar="true">
+                        <span>"This browser can read only"</span>
+                        <button
+                            type="button"
+                            class="jds-btn jds-btn--secondary jds-btn--sm"
+                            data-action="ask-to-approve"
+                            on:click=move |_| {
+                                if let Some(n) = nav {
+                                    n.0.run("/settings/devices".to_string());
+                                }
+                            }
+                        >
+                            "Ask to approve"
+                        </button>
+                    </div>
+                    <Show when=move || draft.with(|d| !d.is_empty())>
+                        <div class="chatd-input">
+                            <textarea
+                                aria-label="Message the coordinator"
+                                rows="1"
+                                readonly
+                                prop:value=move || draft.get()
+                            ></textarea>
+                        </div>
+                    </Show>
+                </div>
+            </div>
+        </Show>
     }
 }
 
@@ -912,6 +1006,7 @@ fn run_coalesced_refresh(
     data: RwSignal<Option<AgentChatViewData>>,
     live_unfinished: RwSignal<Option<String>>,
     load_error: RwSignal<Option<String>>,
+    approval_locked: RwSignal<bool>,
     stream_live: RwSignal<bool>,
     poll_gen: StoredValue<u64>,
     fetch_in_flight: StoredValue<bool>,
@@ -941,12 +1036,16 @@ fn run_coalesced_refresh(
         match outcome {
             ChatFetchOutcome::Loaded(view_data) => {
                 is_working = view_data.working;
+                let now_talk = view_data.level == "talk";
                 let next_live = reconcile_unfinished_on_load(
                     &view_data,
                     live_unfinished.get_untracked().as_deref(),
                 );
                 batch(move || {
                     load_error.set(None);
+                    if now_talk {
+                        approval_locked.set(false);
+                    }
                     live_unfinished.set(next_live);
                     if data.with_untracked(|cur| cur.as_ref() != Some(&view_data)) {
                         data.set(Some(view_data));
@@ -1000,6 +1099,7 @@ fn run_coalesced_refresh(
                 data,
                 live_unfinished,
                 load_error,
+                approval_locked,
                 stream_live,
                 poll_gen,
                 fetch_in_flight,
@@ -1014,6 +1114,7 @@ fn run_coalesced_refresh(
                 data,
                 live_unfinished,
                 load_error,
+                approval_locked,
                 stream_live,
                 poll_gen,
                 fetch_in_flight,
@@ -1034,6 +1135,7 @@ fn schedule_chat_poll(
     data: RwSignal<Option<AgentChatViewData>>,
     live_unfinished: RwSignal<Option<String>>,
     load_error: RwSignal<Option<String>>,
+    approval_locked: RwSignal<bool>,
     stream_live: RwSignal<bool>,
     poll_gen: StoredValue<u64>,
     fetch_in_flight: StoredValue<bool>,
@@ -1066,6 +1168,7 @@ fn schedule_chat_poll(
                 data,
                 live_unfinished,
                 load_error,
+                approval_locked,
                 stream_live,
                 poll_gen,
                 fetch_in_flight,
@@ -1088,6 +1191,7 @@ mod tests {
             key: "p:alpha".into(),
             source: "live".into(),
             reachable: true,
+            level: "talk".into(),
             is_coordinator: true,
             can_send: true,
             space_name: Some("Alpha Space".into()),

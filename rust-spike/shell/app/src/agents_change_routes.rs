@@ -19,12 +19,15 @@ use moss_agent_backend::{
     AgentBackend, BackendError, ChatKey, Overview, OwnerId, Position, SpaceId, Status, TaskChange,
     AUTOPILOT_OTHER_MACHINE, MAX_NOTE_CHARS, MAX_TEXT_CHARS,
 };
+use moss_chat_store::agents::{ActionOutcome, ActionTargetKind, AgentAction};
 use safety_core::access::AccessContext;
+use safety_core::devices::Talker;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::json;
+use uuid::Uuid;
 
-use crate::agents_routes::{err_reply, json_reply, AgentsApi};
+use crate::agents_routes::{backend_action_outcome, err_reply, json_reply, AgentsApi};
 use crate::agents_task_routes::{
     overview_error_reply, require_owner, TaskRouteEnv, UNCERTAIN_REPLY,
 };
@@ -75,14 +78,16 @@ pub struct AutopilotBody {
 pub async fn post_task_change(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(task_ref): Path<String>,
     body: Bytes,
 ) -> Response {
-    handle_task_change(
+    handle_task_change_with_device(
         &AgentsApi::from_accounts(&accounts),
         &access,
         &task_ref,
         &body,
+        talker.map(|Extension(t)| t.device_id()),
     )
     .await
 }
@@ -90,18 +95,33 @@ pub async fn post_task_change(
 pub async fn post_chat_stop(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(key): Path<String>,
 ) -> Response {
-    handle_chat_stop(&AgentsApi::from_accounts(&accounts), &access, &key).await
+    handle_chat_stop_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        &key,
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 pub async fn put_space_autopilot(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
-    handle_autopilot(&AgentsApi::from_accounts(&accounts), &access, &id, &body).await
+    handle_autopilot_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        &id,
+        &body,
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, Response> {
@@ -258,7 +278,17 @@ pub(crate) async fn handle_task_change(
     task_ref: &str,
     body: &[u8],
 ) -> Response {
-    match task_change(env, access, task_ref.trim(), body).await {
+    handle_task_change_with_device(env, access, task_ref, body, None).await
+}
+
+pub(crate) async fn handle_task_change_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    task_ref: &str,
+    body: &[u8],
+    device_id: Option<Uuid>,
+) -> Response {
+    match task_change(env, access, task_ref.trim(), body, device_id).await {
         Ok(reply) | Err(reply) => reply,
     }
 }
@@ -268,6 +298,7 @@ async fn task_change(
     access: &AccessContext,
     task_ref: &str,
     body: &[u8],
+    device_id: Option<Uuid>,
 ) -> Result<Response, Response> {
     // Ownership comes first, so another account gets 403 whatever it sends.
     let owner = OwnerId(require_owner(env, access).await?);
@@ -287,10 +318,21 @@ async fn task_change(
     }
     let settles = matches!(change, TaskChange::Close);
     let (kind, refused) = change_words(&change);
-    backend
-        .task_mutate(&owner, task_ref, change)
-        .await
-        .map_err(|err| write_error_reply(err, "Task not found", refused))?;
+    let action_id = env
+        .start_action(
+            access,
+            AgentAction::TaskChange,
+            Some((ActionTargetKind::Task, task_ref)),
+            device_id,
+        )
+        .await?;
+    if let Err(err) = backend.task_mutate(&owner, task_ref, change).await {
+        env.finish_action(access, action_id, backend_action_outcome(&err))
+            .await;
+        return Err(write_error_reply(err, "Task not found", refused));
+    }
+    env.finish_action(access, action_id, ActionOutcome::Done)
+        .await;
     if settles {
         env.settle_task(access, task_ref, Verdict::Abandoned).await;
     }
@@ -312,7 +354,16 @@ pub(crate) async fn handle_chat_stop(
     access: &AccessContext,
     key: &str,
 ) -> Response {
-    match chat_stop(env, access, key).await {
+    handle_chat_stop_with_device(env, access, key, None).await
+}
+
+pub(crate) async fn handle_chat_stop_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    key: &str,
+    device_id: Option<Uuid>,
+) -> Response {
+    match chat_stop(env, access, key, device_id).await {
         Ok(reply) | Err(reply) => reply,
     }
 }
@@ -321,6 +372,7 @@ async fn chat_stop(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,
     key: &str,
+    device_id: Option<Uuid>,
 ) -> Result<Response, Response> {
     let owner = OwnerId(require_owner(env, access).await?);
     let (backend, overview) = live(env, &owner).await?;
@@ -336,10 +388,25 @@ async fn chat_stop(
     if !known {
         return Err(err_reply(StatusCode::NOT_FOUND, "Chat not found"));
     }
-    backend
-        .stop(&owner, &chat)
-        .await
-        .map_err(|err| write_error_reply(err, "Chat not found", "Herdr didn't stop this agent"))?;
+    let action_id = env
+        .start_action(
+            access,
+            AgentAction::Stop,
+            Some((ActionTargetKind::Chat, key)),
+            device_id,
+        )
+        .await?;
+    if let Err(err) = backend.stop(&owner, &chat).await {
+        env.finish_action(access, action_id, backend_action_outcome(&err))
+            .await;
+        return Err(write_error_reply(
+            err,
+            "Chat not found",
+            "Herdr didn't stop this agent",
+        ));
+    }
+    env.finish_action(access, action_id, ActionOutcome::Done)
+        .await;
     env.log_event(access, AGENTS_STOP, json!({ "chat": key }))
         .await;
     Ok(json_reply(StatusCode::OK, json!({ "stopped": true })))
@@ -351,7 +418,17 @@ pub(crate) async fn handle_autopilot(
     space_id: &str,
     body: &[u8],
 ) -> Response {
-    match autopilot(env, access, space_id, body).await {
+    handle_autopilot_with_device(env, access, space_id, body, None).await
+}
+
+pub(crate) async fn handle_autopilot_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    space_id: &str,
+    body: &[u8],
+    device_id: Option<Uuid>,
+) -> Response {
+    match autopilot(env, access, space_id, body, device_id).await {
         Ok(reply) | Err(reply) => reply,
     }
 }
@@ -361,6 +438,7 @@ async fn autopilot(
     access: &AccessContext,
     space_id: &str,
     body: &[u8],
+    device_id: Option<Uuid>,
 ) -> Result<Response, Response> {
     let owner = OwnerId(require_owner(env, access).await?);
     let body: AutopilotBody = parse(body)?;
@@ -373,16 +451,30 @@ async fn autopilot(
             .await
             .map_err(spawn_block_reply)?;
     }
+    let action_id = env
+        .start_action(
+            access,
+            AgentAction::Autopilot,
+            Some((ActionTargetKind::Space, space_id)),
+            device_id,
+        )
+        .await?;
     // The overview doesn't say which machine is local, so the backend decides that.
-    backend
+    if let Err(err) = backend
         .set_autopilot(&owner, &SpaceId(space_id.to_owned()), body.on)
         .await
-        .map_err(|err| match err {
+    {
+        env.finish_action(access, action_id, backend_action_outcome(&err))
+            .await;
+        return Err(match err {
             BackendError::Refused(why) if why == AUTOPILOT_OTHER_MACHINE => {
                 conflict(AUTOPILOT_REMOTE_REPLY)
             }
             other => write_error_reply(other, "Space not found", "Herdr didn't change autopilot"),
-        })?;
+        });
+    }
+    env.finish_action(access, action_id, ActionOutcome::Done)
+        .await;
     env.log_event(
         access,
         AGENTS_AUTOPILOT,

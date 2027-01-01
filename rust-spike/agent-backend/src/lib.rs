@@ -293,6 +293,7 @@ pub enum QuestionAnswer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AskAnswer {
     Allow,
+    AlwaysAllow,
     Deny,
     ApprovePlan,
     KeepPlanning(String),
@@ -554,14 +555,17 @@ pub fn validate_ask_answer(ask: &Ask, answer: &AskAnswer) -> Result<(), BackendE
         _ if ask.window_only => Err(BackendError::Refused(
             "this request can only be answered in its terminal".into(),
         )),
-        (AskKind::Permission, AskAnswer::Allow) | (AskKind::Plan, AskAnswer::ApprovePlan)
+        (AskKind::Permission, AskAnswer::Allow | AskAnswer::AlwaysAllow)
+        | (AskKind::Plan, AskAnswer::ApprovePlan)
             if ask.cut =>
         {
             Err(BackendError::Refused(
                 "the request is cut short and cannot be approved here".into(),
             ))
         }
-        (AskKind::Permission, AskAnswer::Allow | AskAnswer::Deny) => Ok(()),
+        (AskKind::Permission, AskAnswer::Allow | AskAnswer::AlwaysAllow | AskAnswer::Deny) => {
+            Ok(())
+        }
         (AskKind::Permission, _) => Err(BackendError::Refused(
             "answer does not match permission request".into(),
         )),

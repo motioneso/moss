@@ -869,6 +869,11 @@ impl AgentBackend for HerdrService {
             AskAnswer::Allow => {
                 json!({ "type": "answer", "question": ask, "choice": offered("Allow")? })
             }
+            AskAnswer::AlwaysAllow => {
+                return Err(BackendError::Refused(
+                    "always allow needs Drive access".into(),
+                ));
+            }
             AskAnswer::ApprovePlan => {
                 json!({ "type": "answer", "question": ask, "choice": offered("Approve")? })
             }

@@ -18,12 +18,15 @@ use moss_agent_backend::{
     CalloutTone, ChartKind, FormFieldKind, OwnerId, RecipeBlock, RecipeImage, TextAlign,
     MAX_TEXT_CHARS,
 };
+use moss_chat_store::agents::{ActionOutcome, ActionTargetKind, AgentAction};
 use safety_core::access::AccessContext;
+use safety_core::devices::Talker;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::ReadBuf;
+use uuid::Uuid;
 
-use crate::agents_routes::{err_reply, json_reply, secs, AgentsApi};
+use crate::agents_routes::{backend_action_outcome, err_reply, json_reply, secs, AgentsApi};
 use crate::agents_task_routes::{
     overview_error_reply, require_owner, TaskRouteEnv, UNCERTAIN_REPLY,
 };
@@ -288,15 +291,17 @@ pub async fn get_artifact_file(
 pub async fn post_artifact_reply(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path((id, version)): Path<(String, u32)>,
     body: Result<Json<ArtifactReplyBody>, JsonRejection>,
 ) -> Response {
-    handle_post_artifact_reply_with(
+    handle_post_artifact_reply_with_device(
         &AgentsApi::from_accounts(&accounts),
         &access,
         &id,
         version,
         body.map(|Json(b)| b).map_err(|_| ()),
+        talker.map(|Extension(t)| t.device_id()),
     )
     .await
 }
@@ -457,6 +462,17 @@ pub(crate) async fn handle_post_artifact_reply_with(
     version: u32,
     body: Result<ArtifactReplyBody, ()>,
 ) -> Response {
+    handle_post_artifact_reply_with_device(env, access, id, version, body, None).await
+}
+
+pub(crate) async fn handle_post_artifact_reply_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    id: &str,
+    version: u32,
+    body: Result<ArtifactReplyBody, ()>,
+    device_id: Option<Uuid>,
+) -> Response {
     // The owner check comes before the body, so other accounts always receive 403.
     let owner = match require_owner(env, access).await {
         Ok(id) => OwnerId(id),
@@ -487,17 +503,33 @@ pub(crate) async fn handle_post_artifact_reply_with(
         Ok(t) => t,
         Err(reply) => return reply,
     };
+    let action_id = match env
+        .start_action(
+            access,
+            AgentAction::ArtifactReply,
+            Some((ActionTargetKind::Artifact, id)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
     if let Err(err) = target
         .backend
         .artifact_reply(&target.owner, id, version, text, block)
         .await
     {
+        env.finish_action(access, action_id, backend_action_outcome(&err))
+            .await;
         return error_reply(
             err,
             "Artifact not found",
             (StatusCode::UNPROCESSABLE_ENTITY, "herdr refused the reply"),
         );
     }
+    env.finish_action(access, action_id, ActionOutcome::Done)
+        .await;
 
     // An artifact id is made from its title, so the log names only the space and version.
     env.log_event(

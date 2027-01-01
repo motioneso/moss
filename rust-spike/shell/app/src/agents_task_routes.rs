@@ -17,15 +17,16 @@ use moss_agent_backend::{
     AgentBackend, BackendError, NewTask, OwnerId, SpaceId, Status, TaskChange, MAX_TEXT_CHARS,
     MAX_TITLE_CHARS,
 };
-use moss_chat_store::agents;
+use moss_chat_store::agents::{self, ActionOutcome, ActionTargetKind, AgentAction};
 use safety_core::access::AccessContext;
 use safety_core::db::DataContext;
+use safety_core::devices::Talker;
 use safety_core::server_log::{self, Target};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::agents_routes::{err_reply, json_reply, secs, AgentsApi};
+use crate::agents_routes::{backend_action_outcome, err_reply, json_reply, secs, AgentsApi};
 use crate::Accounts;
 
 pub(crate) const AGENTS_TASK_ADD: &str = "agents.task_add";
@@ -175,6 +176,25 @@ pub(crate) trait TaskRouteEnv: Send + Sync {
     }
     async fn count_send_back(&self, _access: &AccessContext, _task_ref: &str) {}
     async fn settle_task(&self, _access: &AccessContext, _task_ref: &str, _verdict: Verdict) {}
+
+    // Action log (`app.agent_action_log`). Defaults fit in-memory unit tests without a database.
+    async fn start_action(
+        &self,
+        _access: &AccessContext,
+        _action: AgentAction,
+        _target: Option<(ActionTargetKind, &str)>,
+        _device_id: Option<Uuid>,
+    ) -> Result<Option<Uuid>, Response> {
+        Ok(None)
+    }
+
+    async fn finish_action(
+        &self,
+        _access: &AccessContext,
+        _action_id: Option<Uuid>,
+        _outcome: ActionOutcome,
+    ) {
+    }
 }
 
 #[async_trait::async_trait]
@@ -241,6 +261,29 @@ impl TaskRouteEnv for AgentsApi {
             eprintln!("moss-server: agent task outcome record failed: {error}");
         }
     }
+
+    async fn start_action(
+        &self,
+        access: &AccessContext,
+        action: AgentAction,
+        target: Option<(ActionTargetKind, &str)>,
+        device_id: Option<Uuid>,
+    ) -> Result<Option<Uuid>, Response> {
+        self.record_action_start(access, action, target, device_id)
+            .await
+            .map(Some)
+    }
+
+    async fn finish_action(
+        &self,
+        access: &AccessContext,
+        action_id: Option<Uuid>,
+        outcome: ActionOutcome,
+    ) {
+        if let Some(id) = action_id {
+            self.record_action_finish(access, id, outcome).await;
+        }
+    }
 }
 
 pub(crate) fn spawn_block_reply(block: SpawnBlock) -> Response {
@@ -276,15 +319,24 @@ pub async fn get_task(
 pub async fn post_space_task(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(id): Path<String>,
     body: Result<Json<CreateAgentTaskBody>, JsonRejection>,
 ) -> Response {
-    handle_post_space_task(&AgentsApi::from_accounts(&accounts), &access, &id, body).await
+    handle_post_space_task_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        &id,
+        body.map(|Json(b)| b).map_err(|_| ()),
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 pub async fn post_task_send_back(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(task_ref): Path<String>,
     body: Bytes,
 ) -> Response {
@@ -293,11 +345,12 @@ pub async fn post_task_send_back(
     } else {
         serde_json::from_slice::<SendBackTaskBody>(&body).map_err(|_| ())
     };
-    handle_post_task_send_back(
+    handle_post_task_send_back_with_device(
         &AgentsApi::from_accounts(&accounts),
         &access,
         &task_ref,
         parsed,
+        talker.map(|Extension(t)| t.device_id()),
     )
     .await
 }
@@ -387,6 +440,16 @@ pub(crate) async fn handle_post_space_task_with(
     space_id: &str,
     body: Result<CreateAgentTaskBody, ()>,
 ) -> Response {
+    handle_post_space_task_with_device(env, access, space_id, body, None).await
+}
+
+pub(crate) async fn handle_post_space_task_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    space_id: &str,
+    body: Result<CreateAgentTaskBody, ()>,
+    device_id: Option<Uuid>,
+) -> Response {
     // Verify linked-account ownership before inspecting the request body so other accounts
     // always receive 403 rather than 400.
     let owner = match require_owner(env, access).await {
@@ -453,6 +516,19 @@ pub(crate) async fn handle_post_space_task_with(
         Err(block) => return spawn_block_reply(block),
     };
 
+    let action_id = match env
+        .start_action(
+            access,
+            AgentAction::TaskAdd,
+            Some((ActionTargetKind::Space, space_id)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+
     let created_ref = match backend
         .task_add(
             &OwnerId(owner),
@@ -466,8 +542,14 @@ pub(crate) async fn handle_post_space_task_with(
         .await
     {
         Ok(r) => r,
-        Err(err) => return task_add_error_reply(err),
+        Err(err) => {
+            env.finish_action(access, action_id, backend_action_outcome(&err))
+                .await;
+            return task_add_error_reply(err);
+        }
     };
+    env.finish_action(access, action_id, ActionOutcome::Done)
+        .await;
     if let Some(plan) = &plan {
         env.link_task(access, space_id, &created_ref, plan, retry.as_ref())
             .await;
@@ -496,6 +578,16 @@ pub(crate) async fn handle_post_task_send_back_with(
     access: &AccessContext,
     task_ref: &str,
     body: Result<SendBackTaskBody, ()>,
+) -> Response {
+    handle_post_task_send_back_with_device(env, access, task_ref, body, None).await
+}
+
+pub(crate) async fn handle_post_task_send_back_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    task_ref: &str,
+    body: Result<SendBackTaskBody, ()>,
+    device_id: Option<Uuid>,
 ) -> Response {
     // Verify linked-account ownership before inspecting the request body so other accounts
     // always receive 403 rather than 400.
@@ -542,12 +634,29 @@ pub(crate) async fn handle_post_task_send_back_with(
         return spawn_block_reply(block);
     }
 
+    let action_id = match env
+        .start_action(
+            access,
+            AgentAction::TaskSendBack,
+            Some((ActionTargetKind::Task, task_ref)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+
     if let Err(err) = backend
         .task_mutate(&OwnerId(owner), task_ref, TaskChange::SendBack(comment))
         .await
     {
+        env.finish_action(access, action_id, backend_action_outcome(&err))
+            .await;
         return send_back_error_reply(err);
     }
+    env.finish_action(access, action_id, ActionOutcome::Done)
+        .await;
 
     // Fixed server log entry: short identifiers only, never private comment text.
     env.count_send_back(access, task_ref).await;

@@ -227,7 +227,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         read(
             "GET",
             "/api/me/activity",
-            "List your recent model calls (all, chat or jobs)",
+            "List your recent agent actions and model calls (all, chat or jobs)",
         ),
         read(
             "GET",

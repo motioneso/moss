@@ -311,6 +311,21 @@ async function runFlow(
     { email: ownerEmail, password }
   );
   assert.equal(loginStatus, 200, "browser sign-in");
+  const devReq = await page.evaluate(async () => {
+    const r = await fetch("/api/me/devices/request", { method: "POST" });
+    return {
+      status: r.status,
+      body: (await r.json()) as { id?: string; code?: string; state?: string }
+    };
+  });
+  assert.equal(devReq.status, 200, "device approval request");
+  if (devReq.body.state === "pending") {
+    const approved = await admin!.post(`/api/me/devices/${devReq.body.id}/approve`, {
+      headers,
+      data: { code: devReq.body.code }
+    });
+    assert.equal(approved.status(), 200, "approve browser device");
+  }
   let pageLoads = 0;
   page.on("load", () => {
     pageLoads += 1;
