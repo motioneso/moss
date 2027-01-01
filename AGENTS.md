@@ -127,6 +127,10 @@ github.event_name == 'pull_request' && 'pr' || github.run_id }}`.
   gate, or shared dependencies rebuild from different registry paths.
 - OS-trust fixtures are built before Linux certificate roots are isolated. Windows mutation
   controls keep the source bytes exact.
+- Rust update-switch tests run only on GitHub CI (`rust-phase7-update-switch.yml`). They refuse
+  to run on this box and take over 3 hours on Windows.
+- Finance tests that filter activity by date need a far-future end date, because activity rows use
+  the real clock even when the test fixes its own.
 - Windows service gates keep checkout bytes exact, write Task Scheduler XML as UTF-16LE with a
   BOM, resolve exported account names to SIDs and read default privileges through COM.
 - Windows supervisor fixtures write instance records as their standard-user owner. The elevated
