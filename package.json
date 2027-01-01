@@ -442,6 +442,7 @@
     "test:rust-model-router-p2a": "tsx rust-spike/shell/tools/model-router-p2a-gate.ts",
     "test:rust-model-router-p2a-live": "tsx rust-spike/shell/tools/model-router-p2a-live.ts",
     "test:rust-model-router-p2b": "tsx rust-spike/shell/tools/model-router-p2b-gate.ts",
+    "test:rust-model-router-p2b-live": "tsx rust-spike/shell/tools/model-router-p2b-live.ts",
     "test:rust-model-router-p2a-negative": "python3 rust-spike/agents/tools/phase2a-negative-controls.py",
     "test:rust-activity-settings": "tsx rust-spike/shell/tools/activity-settings-gate.ts",
     "test:rust-agents-events": "tsx rust-spike/shell/tools/agents-events-gate.ts",
