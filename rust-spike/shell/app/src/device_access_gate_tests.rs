@@ -590,7 +590,7 @@ fn sample_agent_write(method: &str, pattern: &str) -> (&'static str, Option<Valu
             ("/api/agents/import/resume", None, "import_resume")
         }
         ("DELETE", "/api/agents/tasks/{task_ref}") => (
-            "/api/agents/tasks/AL-3",
+            "/api/agents/tasks/AL-1",
             Some(json!({ "confirmed": true })),
             "task_delete",
         ),
