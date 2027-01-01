@@ -790,6 +790,201 @@ pub async fn record_imported_note(
     Ok(n > 0)
 }
 
+// ----- Owner's agent action log (`app.agent_action_log`) -----
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentAction {
+    Send,
+    Stop,
+    AnswerAsk,
+    TaskAdd,
+    TaskAccept,
+    TaskSendBack,
+    TaskChange,
+    TaskDelete,
+    ArtifactReply,
+    ArtifactDelete,
+    SpaceSettings,
+    Autopilot,
+    Link,
+    ImportStart,
+    ImportPause,
+    ImportResume,
+    DeviceApprove,
+    DeviceDeny,
+    DeviceRemove,
+    DeviceRename,
+}
+
+impl AgentAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AgentAction::Send => "send",
+            AgentAction::Stop => "stop",
+            AgentAction::AnswerAsk => "answer_ask",
+            AgentAction::TaskAdd => "task_add",
+            AgentAction::TaskAccept => "task_accept",
+            AgentAction::TaskSendBack => "task_send_back",
+            AgentAction::TaskChange => "task_change",
+            AgentAction::TaskDelete => "task_delete",
+            AgentAction::ArtifactReply => "artifact_reply",
+            AgentAction::ArtifactDelete => "artifact_delete",
+            AgentAction::SpaceSettings => "space_settings",
+            AgentAction::Autopilot => "autopilot",
+            AgentAction::Link => "link",
+            AgentAction::ImportStart => "import_start",
+            AgentAction::ImportPause => "import_pause",
+            AgentAction::ImportResume => "import_resume",
+            AgentAction::DeviceApprove => "device_approve",
+            AgentAction::DeviceDeny => "device_deny",
+            AgentAction::DeviceRemove => "device_remove",
+            AgentAction::DeviceRename => "device_rename",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionTargetKind {
+    Chat,
+    Task,
+    Artifact,
+    Space,
+    Device,
+    Card,
+}
+
+impl ActionTargetKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ActionTargetKind::Chat => "chat",
+            ActionTargetKind::Task => "task",
+            ActionTargetKind::Artifact => "artifact",
+            ActionTargetKind::Space => "space",
+            ActionTargetKind::Device => "device",
+            ActionTargetKind::Card => "card",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionOutcome {
+    Started,
+    Done,
+    Failed,
+    Unknown,
+}
+
+impl ActionOutcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ActionOutcome::Started => "started",
+            ActionOutcome::Done => "done",
+            ActionOutcome::Failed => "failed",
+            ActionOutcome::Unknown => "unknown",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentActionEntry {
+    pub id: Uuid,
+    pub at: DateTime<Utc>,
+    pub action: String,
+    pub target_kind: Option<String>,
+    pub target_ref: Option<String>,
+    pub device_id: Option<Uuid>,
+    pub outcome: String,
+}
+
+/// Checks that an id fits `app.agent_action_log.target_ref` (`^[^[:space:]]{1,200}$`).
+fn clean_target_ref(raw: &str) -> Option<&str> {
+    if raw.is_empty() || raw.chars().count() > 200 || raw.chars().any(char::is_whitespace) {
+        return None;
+    }
+    Some(raw)
+}
+
+/// Writes a `started` action row before the backend call runs.
+pub async fn start_action(
+    db: &Client,
+    action: AgentAction,
+    target: Option<(ActionTargetKind, &str)>,
+    device_id: Option<Uuid>,
+) -> Result<Uuid, Error> {
+    let (target_kind, target_ref) =
+        match target.and_then(|(k, r)| Some((k.as_str(), clean_target_ref(r)?))) {
+            Some((k, r)) => (Some(k), Some(r)),
+            None => (None, None),
+        };
+    let row = db
+        .query_one(
+            "INSERT INTO app.agent_action_log \
+               (owner_user_id, action, target_kind, target_ref, device_id, outcome) \
+             VALUES (app.current_actor_user_id(), $1, $2, $3, $4, 'started') \
+             RETURNING id",
+            &[&action.as_str(), &target_kind, &target_ref, &device_id],
+        )
+        .await?;
+    Ok(row.get(0))
+}
+
+/// Records the final outcome (`done`, `failed`, or `unknown`) on an existing action row.
+pub async fn finish_action(db: &Client, id: Uuid, outcome: ActionOutcome) -> Result<(), Error> {
+    db.execute(
+        "UPDATE app.agent_action_log \
+         SET outcome = $2 \
+         WHERE owner_user_id = app.current_actor_user_id() \
+           AND id = $1",
+        &[&id, &outcome.as_str()],
+    )
+    .await?;
+    Ok(())
+}
+
+/// Lists the signed-in actor's most recent agent actions, newest first.
+pub async fn list_actions(db: &Client, limit: i64) -> Result<Vec<AgentActionEntry>, Error> {
+    let rows = db
+        .query(
+            "SELECT id, at, action, target_kind, target_ref, device_id, outcome \
+             FROM app.agent_action_log \
+             WHERE owner_user_id = app.current_actor_user_id() \
+             ORDER BY at DESC, id DESC \
+             LIMIT $1",
+            &[&limit],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| AgentActionEntry {
+            id: r.get(0),
+            at: r.get(1),
+            action: r.get(2),
+            target_kind: r.get(3),
+            target_ref: r.get(4),
+            device_id: r.get(5),
+            outcome: r.get(6),
+        })
+        .collect())
+}
+
+/// Lists the signed-in actor's stored agent thread titles keyed by `chat_key`, preferring
+/// live-backed (`coordinator` / `task`) rows over `export` rows.
+pub async fn thread_titles_by_key(db: &Client) -> Result<Vec<(String, String)>, Error> {
+    let rows = db
+        .query(
+            "SELECT DISTINCT ON (t.chat_key) t.chat_key, ct.title \
+             FROM app.agent_threads t \
+             JOIN app.chat_threads ct ON ct.id = t.thread_id \
+             WHERE t.owner_user_id = app.current_actor_user_id() \
+               AND ct.surface = $1 \
+             ORDER BY t.chat_key, \
+               CASE t.kind WHEN 'coordinator' THEN 0 WHEN 'task' THEN 1 ELSE 2 END",
+            &[&AGENT_SURFACE],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

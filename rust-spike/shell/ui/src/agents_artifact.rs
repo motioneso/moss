@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::agents_drawer::{task_status_meta, ActiveAgentChat};
 use crate::agents_pages::{
-    can_accept_task, can_send_back_task, decode_segment, format_timestamp, AgentLinkInfo,
+    can_accept_task, can_send_back_task, decode_segment, format_timestamp, is_talk, AgentLinkInfo,
     AgentOverviewInfo, AgentTaskInfo, AgentWriteError,
 };
 use crate::agents_send_back::SendBackDialog;
@@ -301,24 +301,28 @@ async fn send_artifact_reply(
         .map_err(|e| AgentWriteError {
             message: api::unreachable(e),
             uncertain: false,
+            approval_required: false,
         })?
         .send()
         .await
         .map_err(|_| AgentWriteError {
             message: "Could not reach Moss. Check before you try again.".to_string(),
             uncertain: true,
+            approval_required: false,
         })?;
     let status = response.status();
     if !(200..=299).contains(&status) {
-        let message = response
-            .json::<Value>()
-            .await
-            .ok()
-            .and_then(|v| v["error"].as_str().map(str::to_string))
+        let body = response.json::<Value>().await.unwrap_or(Value::Null);
+        let approval_required =
+            status == 403 && body["code"].as_str() == Some("device_approval_required");
+        let message = body["error"]
+            .as_str()
+            .map(str::to_string)
             .unwrap_or_else(|| format!("Reply failed ({status})"));
         return Err(AgentWriteError {
             message,
             uncertain: status == 504,
+            approval_required,
         });
     }
     Ok(())
@@ -355,6 +359,7 @@ pub fn form_reply(
 pub struct RecipeCtx {
     pub id: String,
     pub version: u32,
+    pub can_write: bool,
     pub on_refresh: Callback<()>,
 }
 
@@ -513,6 +518,14 @@ fn render_block(block: Block, ctx: &RecipeCtx) -> AnyView {
             submit,
         } => render_form(id, title, fields, submit, ctx.clone()),
         Block::Button { id, label, reply } => {
+            if !ctx.can_write {
+                return view! {
+                    <div class="agents-art__reply">
+                        <p class="jds-hint">"Approve this device to reply."</p>
+                    </div>
+                }
+                .into_any();
+            }
             let state = RwSignal::new(ReplyState::Idle);
             let ctx = ctx.clone();
             view! {
@@ -786,6 +799,15 @@ fn render_choice(
     options: Vec<ChoiceOption>,
     ctx: RecipeCtx,
 ) -> AnyView {
+    if !ctx.can_write {
+        return view! {
+            <div class="agents-art__reply" data-recipe-choice="true">
+                <p class="agents-art__question">{question}</p>
+                <p class="jds-hint">"Approve this device to reply."</p>
+            </div>
+        }
+        .into_any();
+    }
     let state = RwSignal::new(ReplyState::Idle);
     let heading = question.clone();
     view! {
@@ -827,6 +849,15 @@ fn render_form(
     submit: Option<String>,
     ctx: RecipeCtx,
 ) -> AnyView {
+    if !ctx.can_write {
+        return view! {
+            <div class="agents-art__reply" data-recipe-form="true">
+                {title.map(|t| view! { <p class="agents-art__question">{t}</p> })}
+                <p class="jds-hint">"Approve this device to reply."</p>
+            </div>
+        }
+        .into_any();
+    }
     let state = RwSignal::new(ReplyState::Idle);
     let values: Vec<RwSignal<String>> = fields
         .iter()
@@ -966,6 +997,9 @@ pub fn ArtifactViewer(
     let artifact_id = StoredValue::new(artifact_id);
     let task_query = StoredValue::new(current_task_query());
     let is_owner = Memo::new(move |_| link.get().is_some_and(|l| l.linked && l.is_linked_account));
+    let can_write = Memo::new(move |_| {
+        is_owner.get() && overview.with(|ov| ov.as_ref().is_some_and(|o| is_talk(&o.level)))
+    });
     // The live overview's entry for this artifact in this space, and nothing else.
     let listed = Memo::new(move |_| {
         if !is_owner.get() {
@@ -1088,6 +1122,7 @@ pub fn ArtifactViewer(
                 if let Some(art) = listed.get() {
                     let when = format_timestamp(art.at);
                     let href = new_window.clone();
+                    let look_only = !can_write.get();
                     return view! {
                         <header class="agents-page__head">
                             <div>
@@ -1095,9 +1130,26 @@ pub fn ArtifactViewer(
                                 <div class="agents-page__meta">
                                     {(!art.by.is_empty()).then(|| view! { <span>{art.by.clone()}</span> })}
                                     {when.map(|w| view! { <span>{w}</span> })}
+                                    {look_only.then(|| view! {
+                                        <span class="jds-badge jds-badge--neutral" data-agent-look-only="true">"Look only"</span>
+                                    })}
                                 </div>
                             </div>
                             <div class="agents-actions">
+                                {look_only.then(|| view! {
+                                    <button
+                                        type="button"
+                                        class="jds-btn jds-btn--secondary"
+                                        data-action="ask-to-approve"
+                                        on:click=move |_| {
+                                            if let Some(n) = nav {
+                                                n.0.run("/settings/devices".to_string());
+                                            }
+                                        }
+                                    >
+                                        "Ask to approve"
+                                    </button>
+                                })}
                                 <a class="jds-btn jds-btn--quiet" href=href target="_blank" rel="noopener">
                                     "Open in new window"
                                 </a>
@@ -1132,6 +1184,7 @@ pub fn ArtifactViewer(
                             let ctx = RecipeCtx {
                                 id: artifact_id.get_value(),
                                 version: v,
+                                can_write: can_write.get(),
                                 on_refresh,
                             };
                             render_blocks(blocks, &ctx)
@@ -1140,8 +1193,9 @@ pub fn ArtifactViewer(
                 </div>
                 {move || task.get().map(|t| {
                     let (dot_cls, status_label) = task_status_meta(&t.status);
-                    let show_accept = can_accept_task(&t.status, true);
-                    let show_send_back = can_send_back_task(&t.status, true);
+                    let writable = can_write.get();
+                    let show_accept = can_accept_task(&t.status, writable);
+                    let show_send_back = can_send_back_task(&t.status, writable);
                     let accept_ref = t.reference.clone();
                     let busy_ref = t.reference.clone();
                     let sb_task = t.clone();
@@ -1242,6 +1296,7 @@ mod tests {
             let ctx = RecipeCtx {
                 id: "proof".into(),
                 version: 2,
+                can_write: true,
                 on_refresh: Callback::new(|()| {}),
             };
             render_blocks(blocks, &ctx).to_html()

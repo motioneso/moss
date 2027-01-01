@@ -538,6 +538,13 @@ impl AgentBackend for HerdrService {
         self.actions.action(body).await.map(|_| ())
     }
 
+    async fn applies_routing_plan(&self) -> bool {
+        self.actions
+            .health()
+            .await
+            .is_ok_and(|h| h.get("taskRouting").and_then(Value::as_bool) == Some(true))
+    }
+
     async fn task_show(&self, owner: &OwnerId, task: &str) -> Result<TaskDetail, BackendError> {
         self.check(owner)?;
         let (ov, _) = self.snapshot_overview()?;
@@ -612,15 +619,27 @@ impl AgentBackend for HerdrService {
         if !ov.spaces.iter().any(|s| s.id == *space) {
             return Err(BackendError::NotFound);
         }
-        let v = self
-            .actions
-            .action(json!({
-                "type": "task-add",
-                "place": space.0,
-                "title": new.title,
-                "prompt": new.brief,
-            }))
-            .await?;
+        let mut body = json!({
+            "type": "task-add",
+            "place": space.0,
+            "title": new.title,
+            "prompt": new.brief,
+        });
+        if let Some(plan) = &new.routing {
+            body["agent"] = plan.agent_kind.clone().into();
+            body["model"] = plan.provider_model_id.clone().into();
+            if let Some(effort) = &plan.effort {
+                body["effort"] = effort.clone().into();
+            }
+            if let Some(reviewer) = &plan.reviewer {
+                body["reviewer"] = reviewer.agent_kind.clone().into();
+                body["reviewerModel"] = reviewer.provider_model_id.clone().into();
+                if let Some(effort) = &reviewer.effort {
+                    body["reviewerEffort"] = effort.clone().into();
+                }
+            }
+        }
+        let v = self.actions.action(body).await?;
         let raw_ref = v
             .get("ref")
             .and_then(Value::as_str)
@@ -849,6 +868,11 @@ impl AgentBackend for HerdrService {
         let body = match answer {
             AskAnswer::Allow => {
                 json!({ "type": "answer", "question": ask, "choice": offered("Allow")? })
+            }
+            AskAnswer::AlwaysAllow => {
+                return Err(BackendError::Refused(
+                    "always allow needs Drive access".into(),
+                ));
             }
             AskAnswer::ApprovePlan => {
                 json!({ "type": "answer", "question": ask, "choice": offered("Approve")? })

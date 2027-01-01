@@ -131,7 +131,8 @@ export const hostGates = [
   "module-ai",
   "integrations",
   "standins",
-  "calendar-check"
+  "calendar-check",
+  "update-engine"
 ];
 
 export function rustCiEntries(modules, event, hostChanged = false, liveCandidate = false) {

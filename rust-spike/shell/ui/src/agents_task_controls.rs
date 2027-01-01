@@ -22,26 +22,30 @@ async fn write(builder: RequestBuilder, body: Value) -> Result<(), AgentWriteErr
         .map_err(|e| AgentWriteError {
             message: crate::api::unreachable(e),
             uncertain: false,
+            approval_required: false,
         })?
         .send()
         .await
         .map_err(|_| AgentWriteError {
             message: "Could not reach Moss. Check before you try again.".to_string(),
             uncertain: true,
+            approval_required: false,
         })?;
     let status = response.status();
     if (200..=299).contains(&status) {
         return Ok(());
     }
-    let message = response
-        .json::<Value>()
-        .await
-        .ok()
-        .and_then(|v| v["error"].as_str().map(str::to_owned))
+    let body = response.json::<Value>().await.unwrap_or(Value::Null);
+    let approval_required =
+        status == 403 && body["code"].as_str() == Some("device_approval_required");
+    let message = body["error"]
+        .as_str()
+        .map(str::to_owned)
         .unwrap_or_else(|| format!("That didn't work ({status})"));
     Err(AgentWriteError {
         message,
         uncertain: status == 504,
+        approval_required,
     })
 }
 

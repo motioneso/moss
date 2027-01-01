@@ -481,6 +481,21 @@ try {
       { email: ownerEmail, password }
     );
     assert.equal(login, 200);
+    const devReq = await page.evaluate(async () => {
+      const r = await fetch("/api/me/devices/request", { method: "POST" });
+      return {
+        status: r.status,
+        body: (await r.json()) as { id?: string; code?: string; state?: string }
+      };
+    });
+    assert.equal(devReq.status, 200, "device approval request");
+    if (devReq.body.state === "pending") {
+      const approved = await admin.post(`/api/me/devices/${devReq.body.id}/approve`, {
+        headers,
+        data: { code: devReq.body.code }
+      });
+      assert.equal(approved.status(), 200, "approve browser device");
+    }
     await page.goto(`${origin}/agents`, { waitUntil: "domcontentloaded" });
     await page.locator('button[data-action="start-link"]').click({ timeout: 30_000 });
     await page.locator(`[data-space-id="${spaceId}"] a.agents-space-row__title`).click();

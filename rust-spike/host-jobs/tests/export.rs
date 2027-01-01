@@ -133,6 +133,12 @@ async fn plant(root: &Client, who: &Person) {
     )
     .await
     .unwrap();
+    root.execute(
+        "INSERT INTO app.ai_task_routes(owner_user_id,task_ref,space_id,decision_id) VALUES($1,$2,'s',$3)",
+        &[&id, &format!("ROUTE-{t}-MARK"), &decision],
+    )
+    .await
+    .unwrap();
 }
 
 async fn fixture() -> Fixture {
@@ -475,6 +481,7 @@ async fn the_isolation_and_secret_checks_fail_when_a_guard_is_removed() {
         ("aiDecisionReceipts", "RECEIPT"),
         ("aiSpendLedger", "SPEND"),
         ("aiTaskOutcomes", "OUTCOME"),
+        ("aiTaskRoutes", "ROUTE"),
     ] {
         let theirs = format!("{mark}-{}-MARK", f.b.tag);
         let broken = without_owner_filter(query);
@@ -554,7 +561,9 @@ async fn the_real_queries_all_run_as_the_worker_role() {
     let f = fixture().await;
     let text = f.archive_as_worker(QUERIES, f.a.id).await;
     let archive: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(archive["sections"].as_object().unwrap().len(), 26);
+    assert_eq!(archive["sections"].as_object().unwrap().len(), 27);
+    assert!(archive["sections"]["approved_devices"].is_array());
+    assert!(archive["sections"]["agents"]["actions"].is_array());
     assert!(archive["sections"]["agents"]["spaces"].is_array());
     assert!(archive["sections"]["agents"]["threads"].is_array());
     assert!(archive["sections"]["agents"]["messageSources"].is_array());
