@@ -5,6 +5,7 @@
 //! security applies and each call joins the caller's transaction. Nothing here opens a
 //! connection, commits or switches roles.
 pub mod agents;
+pub mod dispatches;
 pub mod voice;
 use chrono::{DateTime, Utc};
 use serde_json::Value;

@@ -23,8 +23,8 @@ use axum::{Extension, Json};
 use chrono::{SecondsFormat, Utc};
 use moss_agent_backend::{BackendError, Health, Overview, OwnerId, Status};
 use moss_chat_store::agents::{
-    self, ActionOutcome, ActionTargetKind, AgentAction, AgentImportRun, AgentSpace, ImportState,
-    BACKEND_HERDR_SERVICE,
+    self, ActionOutcome, ActionTargetKind, AgentAction, AgentImportRun, AgentSpace, DispatchMode,
+    ImportState, BACKEND_HERDR_SERVICE,
 };
 use moss_host_jobs::{agents_export_file, agents_import};
 use moss_network::config::Config;
@@ -155,7 +155,7 @@ pub(crate) fn health_json(health: &Health) -> Value {
 fn overview_payload(
     overview: &Overview,
     health: &Health,
-    learn_facts: &HashMap<String, bool>,
+    stored: &HashMap<String, (bool, DispatchMode)>,
 ) -> Value {
     json!({
         "reachable": true,
@@ -165,16 +165,23 @@ fn overview_payload(
             "label": m.label,
             "online": m.online,
         })).collect::<Vec<_>>(),
-        "spaces": overview.spaces.iter().map(|s| json!({
-            "id": s.id.0,
-            "name": s.name,
-            "machine": s.machine,
-            "coordinator": s.coordinator.as_ref().map(|c| &c.0),
-            "folder": s.folder,
-            "coordinator_running": s.coordinator_running,
-            "autopilot": s.autopilot,
-            "learn_facts": learn_facts.get(&s.id.0).copied().unwrap_or(false),
-        })).collect::<Vec<_>>(),
+        "spaces": overview.spaces.iter().map(|s| {
+            let (learn_facts, dispatch_mode) = stored
+                .get(&s.id.0)
+                .copied()
+                .unwrap_or((false, DispatchMode::Off));
+            json!({
+                "id": s.id.0,
+                "name": s.name,
+                "machine": s.machine,
+                "coordinator": s.coordinator.as_ref().map(|c| &c.0),
+                "folder": s.folder,
+                "coordinator_running": s.coordinator_running,
+                "autopilot": s.autopilot,
+                "learn_facts": learn_facts,
+                "dispatch_mode": dispatch_mode.as_str(),
+            })
+        }).collect::<Vec<_>>(),
         "tasks": overview.tasks.iter().map(|t| json!({
             "ref": t.reference,
             "title": t.title,
@@ -214,6 +221,7 @@ fn offline_overview_payload(spaces: &[AgentSpace], health: &Health) -> Value {
             "coordinator_running": false,
             "autopilot": false,
             "learn_facts": s.learn_facts,
+            "dispatch_mode": s.dispatch_mode.as_str(),
         })).collect::<Vec<_>>(),
         "tasks": [],
         "artifacts": [],
@@ -303,6 +311,8 @@ pub async fn get_overview(
 #[derive(Default, Deserialize)]
 pub struct UpdateSpaceBody {
     learn_facts: Option<bool>,
+    #[serde(rename = "dispatchMode", alias = "dispatch_mode")]
+    dispatch_mode: Option<String>,
     #[serde(flatten)]
     routing: RoutingPatch,
     /// Anything else in the body, which refuses the request.
@@ -1306,12 +1316,12 @@ pub(crate) async fn load_overview_value(
                     ));
                 };
                 let _ = cx.commit().await;
-                let learn_facts: HashMap<String, bool> = stored
+                let stored_map: HashMap<String, (bool, DispatchMode)> = stored
                     .into_iter()
-                    .map(|s| (s.space_id, s.learn_facts))
+                    .map(|s| (s.space_id, (s.learn_facts, s.dispatch_mode)))
                     .collect();
                 return Ok(with_routing(
-                    overview_payload(&overview, &health, &learn_facts),
+                    overview_payload(&overview, &health, &stored_map),
                     &routing,
                 ));
             }
@@ -1394,9 +1404,16 @@ pub async fn handle_put_space_with_device(
     let Ok(Json(body)) = body else {
         return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
     };
+    let dispatch_mode = match body.dispatch_mode.as_deref() {
+        Some(raw) => match DispatchMode::parse(raw) {
+            Some(mode) => Some(mode),
+            None => return err_reply(StatusCode::BAD_REQUEST, "Invalid request body"),
+        },
+        None => None,
+    };
     if !body.unknown.is_empty()
         || !body.routing.is_valid()
-        || (body.learn_facts.is_none() && body.routing.is_empty())
+        || (body.learn_facts.is_none() && dispatch_mode.is_none() && body.routing.is_empty())
     {
         return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
     }
@@ -1467,6 +1484,16 @@ pub async fn handle_put_space_with_device(
             return unavailable();
         }
     }
+    if let Some(mode) = dispatch_mode {
+        if agents::set_dispatch_mode(cx.db(), space_id, mode)
+            .await
+            .is_err()
+        {
+            api.record_action_finish(access, action_id, ActionOutcome::Failed)
+                .await;
+            return unavailable();
+        }
+    }
     if !body.routing.is_empty()
         && agent_tasks::save_space_routing(cx.db(), space_id, &body.routing)
             .await
@@ -1503,6 +1530,7 @@ pub async fn handle_put_space_with_device(
                 "id": space.space_id,
                 "name": space.name,
                 "learn_facts": space.learn_facts,
+                "dispatch_mode": space.dispatch_mode.as_str(),
                 "routing": routing.get(space_id).cloned().unwrap_or(Value::Null),
             }
         }),
@@ -1651,13 +1679,14 @@ mod tests {
         let health = Health::Up {
             version: "3.1.0".into(),
         };
-        let mut lf = HashMap::new();
-        lf.insert("alpha".into(), true);
-        let live = overview_payload(&ov, &health, &lf);
+        let mut stored_map = HashMap::new();
+        stored_map.insert("alpha".into(), (true, DispatchMode::AskFirst));
+        let live = overview_payload(&ov, &health, &stored_map);
         assert_eq!(live["reachable"], true);
         assert_eq!(live["health"]["state"], "up");
         assert_eq!(live["spaces"][0]["id"], "alpha");
         assert_eq!(live["spaces"][0]["learn_facts"], true);
+        assert_eq!(live["spaces"][0]["dispatch_mode"], "ask_first");
         assert_eq!(live["tasks"][0]["ref"], "AL-1");
         assert_eq!(live["tasks"][0]["status"], "working");
 
@@ -1668,13 +1697,31 @@ mod tests {
             space_id: "alpha".into(),
             name: "Alpha".into(),
             learn_facts: true,
+            dispatch_mode: DispatchMode::On,
         }];
         let offline = offline_overview_payload(&stored, &down);
         assert_eq!(offline["reachable"], false);
         assert_eq!(offline["health"]["state"], "down");
         assert_eq!(offline["spaces"][0]["id"], "alpha");
         assert_eq!(offline["spaces"][0]["learn_facts"], true);
+        assert_eq!(offline["spaces"][0]["dispatch_mode"], "on");
         assert_eq!(offline["tasks"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn update_space_body_deserializes_dispatch_mode_and_flags_unknown() {
+        let camel: UpdateSpaceBody =
+            serde_json::from_str(r#"{"dispatchMode":"ask_first"}"#).unwrap();
+        assert_eq!(camel.dispatch_mode.as_deref(), Some("ask_first"));
+        assert!(camel.unknown.is_empty());
+
+        let snake: UpdateSpaceBody = serde_json::from_str(r#"{"dispatch_mode":"on"}"#).unwrap();
+        assert_eq!(snake.dispatch_mode.as_deref(), Some("on"));
+        assert!(snake.unknown.is_empty());
+
+        let bad: UpdateSpaceBody =
+            serde_json::from_str(r#"{"dispatchMode":"on","extra":1}"#).unwrap();
+        assert!(!bad.unknown.is_empty());
     }
 
     /// Real PostgreSQL P3 route + storage + link-notice + server-log gate test.
@@ -1796,6 +1843,7 @@ mod tests {
         assert_eq!(body["reachable"], true);
         assert_eq!(body["spaces"][0]["id"], "alpha");
         assert_eq!(body["spaces"][0]["learn_facts"], false);
+        assert_eq!(body["spaces"][0]["dispatch_mode"], "off");
         assert_eq!(body["tasks"][0]["ref"], "AL-1");
 
         let (st, _) = read_json(handle_get_overview(&api, &acc_admin2).await).await;
@@ -1803,7 +1851,7 @@ mod tests {
         let (st, _) = read_json(handle_get_overview(&api, &acc_member).await).await;
         assert_eq!(st, StatusCode::FORBIDDEN);
 
-        // 7. PUT /api/agents/spaces/{id} updates learn_facts for linked owner, 403 for others.
+        // 7. PUT /api/agents/spaces/{id} updates learn_facts and dispatchMode for linked owner, 403 for others.
         let (st, body) = read_json(
             handle_put_space(
                 &api,
@@ -1811,6 +1859,7 @@ mod tests {
                 "alpha",
                 Ok(Json(UpdateSpaceBody {
                     learn_facts: Some(true),
+                    dispatch_mode: Some("ask_first".into()),
                     ..Default::default()
                 })),
             )
@@ -1819,6 +1868,22 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(body["space"]["learn_facts"], true);
+        assert_eq!(body["space"]["dispatch_mode"], "ask_first");
+
+        let (st, _) = read_json(
+            handle_put_space(
+                &api,
+                &acc_admin1,
+                "alpha",
+                Ok(Json(UpdateSpaceBody {
+                    dispatch_mode: Some("invalid".into()),
+                    ..Default::default()
+                })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
 
         let (st, _) = read_json(
             handle_put_space(
@@ -1835,7 +1900,7 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::FORBIDDEN);
 
-        // 8. When backend is down, overview returns spaces from storage with learn_facts preserved.
+        // 8. When backend is down, overview returns spaces from storage with learn_facts and dispatch_mode preserved.
         let offline_api = AgentsApi {
             database: app_db.clone(),
             backend: AgentBackendHolder::with_connector(Arc::new(FakeConnector {
@@ -1849,6 +1914,7 @@ mod tests {
         assert_eq!(body["reachable"], false);
         assert_eq!(body["spaces"][0]["id"], "alpha");
         assert_eq!(body["spaces"][0]["learn_facts"], true);
+        assert_eq!(body["spaces"][0]["dispatch_mode"], "ask_first");
         assert_eq!(body["tasks"].as_array().unwrap().len(), 0);
 
         // 9. Direct agents::link unique-index conflict (23505), startup auto-connect, and unlink.

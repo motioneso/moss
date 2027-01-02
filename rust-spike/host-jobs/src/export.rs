@@ -458,6 +458,9 @@ pub async fn build_archive_with(
                 ("importRuns", take("agentImportRuns")),
                 ("importedNotes", take("agentImportedNotes")),
                 ("actions", take("agentActions")),
+                ("coordinatorDispatches", take("coordinatorDispatches")),
+                ("coordinatorTaskState", take("coordinatorTaskState")),
+                ("coordinatorSpaceState", take("coordinatorSpaceState")),
             ]),
         ),
         (

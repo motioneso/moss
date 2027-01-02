@@ -1080,7 +1080,8 @@ pub const QUERIES: &[(&str, &str)] = &[
       owner_user_id::text AS "ownerUserId",
       space_id AS "spaceId",
       name,
-      learn_facts AS "learnFacts"
+      learn_facts AS "learnFacts",
+      dispatch_mode AS "dispatchMode"
     FROM app.agent_spaces
     WHERE owner_user_id = $1::uuid
     ORDER BY name, space_id"#,
@@ -1168,6 +1169,50 @@ pub const QUERIES: &[(&str, &str)] = &[
     FROM app.agent_action_log
     WHERE owner_user_id = $1::uuid
     ORDER BY at, id"#,
+    ),
+    (
+        "coordinatorDispatches",
+        r#"SELECT
+      id::text AS id,
+      owner_user_id::text AS "ownerUserId",
+      main_thread_id::text AS "mainThreadId",
+      main_turn_id::text AS "mainTurnId",
+      space_id AS "spaceId",
+      target_chat_key AS "targetChatKey",
+      task_ref AS "taskRef",
+      dispatch_kind AS "dispatchKind",
+      status,
+      created_at AS "createdAt",
+      resolved_at AS "resolvedAt"
+    FROM app.coordinator_dispatches
+    WHERE owner_user_id = $1::uuid
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "coordinatorTaskState",
+        r#"SELECT
+      owner_user_id::text AS "ownerUserId",
+      space_id AS "spaceId",
+      task_ref AS "taskRef",
+      last_status AS "lastStatus",
+      last_activity_at AS "lastActivityAt",
+      activity_hash AS "activityHash",
+      notice,
+      stall_notice AS "stallNotice"
+    FROM app.coordinator_task_state
+    WHERE owner_user_id = $1::uuid
+    ORDER BY space_id, task_ref"#,
+    ),
+    (
+        "coordinatorSpaceState",
+        r#"SELECT
+      owner_user_id::text AS "ownerUserId",
+      space_id AS "spaceId",
+      offline_since AS "offlineSince",
+      offline_notice AS "offlineNotice"
+    FROM app.coordinator_space_state
+    WHERE owner_user_id = $1::uuid
+    ORDER BY space_id"#,
     ),
     (
         "aiRoutingPolicies",

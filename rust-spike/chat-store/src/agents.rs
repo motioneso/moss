@@ -114,11 +114,39 @@ pub struct AgentLink {
     pub linked_at: DateTime<Utc>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DispatchMode {
+    #[default]
+    Off,
+    AskFirst,
+    On,
+}
+
+impl DispatchMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DispatchMode::Off => "off",
+            DispatchMode::AskFirst => "ask_first",
+            DispatchMode::On => "on",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "off" => Some(DispatchMode::Off),
+            "ask_first" => Some(DispatchMode::AskFirst),
+            "on" => Some(DispatchMode::On),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentSpace {
     pub space_id: String,
     pub name: String,
     pub learn_facts: bool,
+    pub dispatch_mode: DispatchMode,
 }
 
 pub struct NewAgentThread<'a> {
@@ -244,7 +272,7 @@ pub async fn unlink(db: &Client) -> Result<bool, Error> {
 pub async fn spaces(db: &Client) -> Result<Vec<AgentSpace>, Error> {
     let rows = db
         .query(
-            "SELECT space_id, name, learn_facts \
+            "SELECT space_id, name, learn_facts, dispatch_mode \
              FROM app.agent_spaces \
              WHERE owner_user_id = app.current_actor_user_id() \
              ORDER BY name, space_id",
@@ -253,15 +281,20 @@ pub async fn spaces(db: &Client) -> Result<Vec<AgentSpace>, Error> {
         .await?;
     Ok(rows
         .iter()
-        .map(|r| AgentSpace {
-            space_id: r.get(0),
-            name: r.get(1),
-            learn_facts: r.get(2),
+        .map(|r| {
+            let mode_raw: String = r.get(3);
+            AgentSpace {
+                space_id: r.get(0),
+                name: r.get(1),
+                learn_facts: r.get(2),
+                dispatch_mode: DispatchMode::parse(&mode_raw).unwrap_or(DispatchMode::Off),
+            }
         })
         .collect())
 }
 
-/// Records or refreshes a space's stored name while preserving its `learn_facts` setting.
+/// Records or refreshes a space's stored name while preserving its `learn_facts` and
+/// `dispatch_mode` settings.
 pub async fn upsert_space(db: &Client, space_id: &str, name: &str) -> Result<AgentSpace, Error> {
     let row = db
         .query_one(
@@ -269,14 +302,16 @@ pub async fn upsert_space(db: &Client, space_id: &str, name: &str) -> Result<Age
              VALUES (app.current_actor_user_id(), $1, $2) \
              ON CONFLICT (owner_user_id, space_id) \
              DO UPDATE SET name = EXCLUDED.name \
-             RETURNING space_id, name, learn_facts",
+             RETURNING space_id, name, learn_facts, dispatch_mode",
             &[&space_id, &name],
         )
         .await?;
+    let mode_raw: String = row.get(3);
     Ok(AgentSpace {
         space_id: row.get(0),
         name: row.get(1),
         learn_facts: row.get(2),
+        dispatch_mode: DispatchMode::parse(&mode_raw).unwrap_or(DispatchMode::Off),
     })
 }
 
@@ -293,14 +328,47 @@ pub async fn set_learn_facts(
              SET learn_facts = $2 \
              WHERE owner_user_id = app.current_actor_user_id() \
                AND space_id = $1 \
-             RETURNING space_id, name, learn_facts",
+             RETURNING space_id, name, learn_facts, dispatch_mode",
             &[&space_id, &learn_facts],
         )
         .await?;
-    Ok(row.map(|r| AgentSpace {
-        space_id: r.get(0),
-        name: r.get(1),
-        learn_facts: r.get(2),
+    Ok(row.map(|r| {
+        let mode_raw: String = r.get(3);
+        AgentSpace {
+            space_id: r.get(0),
+            name: r.get(1),
+            learn_facts: r.get(2),
+            dispatch_mode: DispatchMode::parse(&mode_raw).unwrap_or(DispatchMode::Off),
+        }
+    }))
+}
+
+/// Updates the `dispatch_mode` switch on an existing stored space. Returns `None` if no such
+/// space is stored for the actor.
+pub async fn set_dispatch_mode(
+    db: &Client,
+    space_id: &str,
+    dispatch_mode: DispatchMode,
+) -> Result<Option<AgentSpace>, Error> {
+    let mode = dispatch_mode.as_str();
+    let row = db
+        .query_opt(
+            "UPDATE app.agent_spaces \
+             SET dispatch_mode = $2 \
+             WHERE owner_user_id = app.current_actor_user_id() \
+               AND space_id = $1 \
+             RETURNING space_id, name, learn_facts, dispatch_mode",
+            &[&space_id, &mode],
+        )
+        .await?;
+    Ok(row.map(|r| {
+        let mode_raw: String = r.get(3);
+        AgentSpace {
+            space_id: r.get(0),
+            name: r.get(1),
+            learn_facts: r.get(2),
+            dispatch_mode: DispatchMode::parse(&mode_raw).unwrap_or(DispatchMode::Off),
+        }
     }))
 }
 
