@@ -14,9 +14,9 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::{Extension, Json};
 use moss_agent_backend::{
-    validate_artifact_filename, AgentBackend, Artifact, BackendError, BlockKind, ByteStream,
-    CalloutTone, ChartKind, FormFieldKind, OwnerId, RecipeBlock, RecipeImage, TextAlign,
-    MAX_TEXT_CHARS,
+    validate_artifact_filename, validate_artifact_id, AgentBackend, Artifact, BackendError,
+    BlockKind, ByteStream, CalloutTone, ChartKind, FormFieldKind, OwnerId, RecipeBlock,
+    RecipeImage, TextAlign, MAX_TEXT_CHARS,
 };
 use moss_chat_store::agents::{ActionOutcome, ActionTargetKind, AgentAction};
 use safety_core::access::AccessContext;
@@ -28,11 +28,13 @@ use uuid::Uuid;
 
 use crate::agents_routes::{backend_action_outcome, err_reply, json_reply, secs, AgentsApi};
 use crate::agents_task_routes::{
-    overview_error_reply, require_owner, TaskRouteEnv, UNCERTAIN_REPLY,
+    overview_error_reply, parse_delete_body, require_owner, AccountsDeleteEnv, DeleteAgentItemBody,
+    TaskRouteEnv, DELETE_UNCERTAIN_REPLY, UNCERTAIN_REPLY,
 };
 use crate::Accounts;
 
 pub(crate) const AGENTS_ARTIFACT_REPLY: &str = "agents.artifact_reply";
+pub(crate) const AGENTS_ARTIFACT_DELETE: &str = "agents.artifact_delete";
 
 /// Longest block id a reply may name. The service cuts longer ones.
 const MAX_BLOCK_CHARS: usize = 300;
@@ -543,6 +545,109 @@ pub(crate) async fn handle_post_artifact_reply_with_device(
     json_reply(StatusCode::OK, json!({ "sent": true }))
 }
 
+pub async fn delete_artifact(
+    State(accounts): State<Arc<Accounts>>,
+    Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    handle_delete_artifact_with_device(
+        &AccountsDeleteEnv::from_accounts(&accounts),
+        &access,
+        &id,
+        parse_delete_body(&body),
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
+}
+
+pub(crate) async fn handle_delete_artifact_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    id: &str,
+    body: Result<DeleteAgentItemBody, ()>,
+    device_id: Option<Uuid>,
+) -> Response {
+    let owner = match require_owner(env, access).await {
+        Ok(id) => OwnerId(id),
+        Err(reply) => return reply,
+    };
+    let Ok(body) = body else {
+        return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
+    };
+    if validate_artifact_id(id).is_err() {
+        return err_reply(StatusCode::BAD_REQUEST, "Invalid artifact id");
+    }
+    let Some(backend) = env.backend().await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
+    };
+    let overview = match backend.overview(&owner).await {
+        Ok(ov) => ov,
+        Err(err) => return overview_error_reply(err),
+    };
+    let mut listed = overview.artifacts.into_iter().filter(|a| a.id == id);
+    let artifact = match (listed.next(), listed.next()) {
+        (Some(a), None) => a,
+        _ => return err_reply(StatusCode::NOT_FOUND, "Artifact not found"),
+    };
+    if env.ask_before_delete(access).await && !body.confirmed {
+        return json_reply(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "Confirm before deleting this artifact",
+                "code": "confirm_first",
+            }),
+        );
+    }
+    let action_id = match env
+        .start_action(
+            access,
+            AgentAction::ArtifactDelete,
+            Some((ActionTargetKind::Artifact, id)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+    let result = backend.artifact_delete(&owner, id).await;
+    let outcome = match &result {
+        Ok(()) => ActionOutcome::Done,
+        Err(err) => backend_action_outcome(err),
+    };
+    env.finish_action(access, action_id, outcome).await;
+    match result {
+        Ok(()) => {
+            env.log_event(
+                access,
+                AGENTS_ARTIFACT_DELETE,
+                json!({ "space_id": artifact.space.0, "versions": artifact.version }),
+            )
+            .await;
+            json_reply(StatusCode::OK, json!({ "ok": true }))
+        }
+        Err(BackendError::WrongOwner) => err_reply(
+            StatusCode::FORBIDDEN,
+            "Only the linked account can access agents",
+        ),
+        Err(BackendError::NotLinked | BackendError::NotFound) => {
+            err_reply(StatusCode::NOT_FOUND, "Artifact not found")
+        }
+        Err(BackendError::Down | BackendError::WrongVersion(_)) => {
+            err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable")
+        }
+        Err(BackendError::Uncertain) => {
+            err_reply(StatusCode::GATEWAY_TIMEOUT, DELETE_UNCERTAIN_REPLY)
+        }
+        Err(BackendError::Refused(_)) => err_reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "herdr could not delete this artifact",
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -861,6 +966,16 @@ mod tests {
                 BlockedReason::SelfAuthority,
             ),
             (
+                Method::DELETE,
+                "/api/agents/artifacts/p",
+                BlockedReason::SelfAuthority,
+            ),
+            (
+                Method::DELETE,
+                "/api/agents/tasks/AL-2",
+                BlockedReason::SelfAuthority,
+            ),
+            (
                 Method::GET,
                 "/api/agents/artifacts/p/versions/1/files/a.png",
                 BlockedReason::InternalTransport,
@@ -870,5 +985,128 @@ mod tests {
             assert_eq!(entry.class, RouteChatClass::Blocked, "{path}");
             assert_eq!(entry.blocked_because, Some(why), "{path}");
         }
+    }
+
+    #[tokio::test]
+    async fn test_18_artifact_delete_respects_ask_before_switch_and_uncertain() {
+        let (env, access) = setup();
+        let other = AccessContext::new(Uuid::new_v4(), "art-del-other");
+
+        // Other account gets 403.
+        let (st, _) = read_json(
+            handle_delete_artifact_with_device(
+                env.as_ref(),
+                &other,
+                ID,
+                Ok(DeleteAgentItemBody { confirmed: true }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert!(env.backend.deleted_artifacts().is_empty());
+
+        // Default ask_before_delete is true -> unconfirmed gets 409 confirm_first, nothing deleted.
+        let (st, body) = read_json(
+            handle_delete_artifact_with_device(
+                env.as_ref(),
+                &access,
+                ID,
+                Ok(DeleteAgentItemBody { confirmed: false }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert_eq!(body["code"], "confirm_first");
+        assert!(env.backend.deleted_artifacts().is_empty());
+
+        // Uncertain -> 504 with exact spec message, never repeated.
+        env.backend.fail_next(BackendError::Uncertain);
+        let (st, body) = read_json(
+            handle_delete_artifact_with_device(
+                env.as_ref(),
+                &access,
+                ID,
+                Ok(DeleteAgentItemBody { confirmed: true }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(body["error"], DELETE_UNCERTAIN_REPLY);
+        assert!(env.backend.deleted_artifacts().is_empty());
+
+        // Confirmed -> 200 and deleted.
+        let (st, _) = read_json(
+            handle_delete_artifact_with_device(
+                env.as_ref(),
+                &access,
+                ID,
+                Ok(DeleteAgentItemBody { confirmed: true }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(env.backend.deleted_artifacts(), vec![ID]);
+
+        // Duplicate artifact id across machines -> 404, nothing deleted.
+        let (st, _) = read_json(
+            handle_delete_artifact_with_device(
+                env.as_ref(),
+                &access,
+                "twice",
+                Ok(DeleteAgentItemBody { confirmed: true }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        assert_eq!(env.backend.deleted_artifacts(), vec![ID]);
+
+        // Switch off -> unconfirmed delete succeeds (200).
+        struct AskOffEnv {
+            owner: Uuid,
+            backend: Arc<FakeBackend>,
+        }
+        #[async_trait::async_trait]
+        impl TaskRouteEnv for AskOffEnv {
+            async fn linked_owner(
+                &self,
+                _access: &AccessContext,
+            ) -> Result<Option<Uuid>, Response> {
+                Ok(Some(self.owner))
+            }
+            async fn backend(&self) -> Option<Arc<dyn AgentBackend>> {
+                Some(self.backend.clone())
+            }
+            async fn log_event(&self, _access: &AccessContext, _action: &str, _metadata: Value) {}
+            async fn ask_before_delete(&self, _access: &AccessContext) -> bool {
+                false
+            }
+        }
+        let off_env = AskOffEnv {
+            owner: env.owner,
+            backend: env.backend.clone(),
+        };
+        let (st, _) = read_json(
+            handle_delete_artifact_with_device(
+                &off_env,
+                &access,
+                "page-only",
+                Ok(DeleteAgentItemBody { confirmed: false }),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(env.backend.deleted_artifacts(), vec![ID, "page-only"]);
     }
 }

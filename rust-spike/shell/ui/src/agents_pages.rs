@@ -14,12 +14,13 @@ use serde_json::{json, Value};
 
 use crate::agents_artifact::{
     artifact_page_path, fetch_evidence, parse_artifact_path, proof_destination, ArtifactViewer,
+    DeleteArtifactDialog,
 };
 use crate::agents_board_card::AgentBoardCard;
 use crate::agents_drawer::{task_status_meta, ActiveAgentChat};
 use crate::agents_new_task::NewTaskDialog;
 use crate::agents_send_back::SendBackDialog;
-use crate::agents_task_controls::AutopilotSwitch;
+use crate::agents_task_controls::{delete_artifact, AutopilotSwitch, DeleteOutcome};
 use crate::agents_task_detail::TaskDetailDialog;
 use crate::frame::{Icon, Navigate, OpenAgentChat};
 use crate::move_from_herdr::MoveFromHerdrCard;
@@ -931,6 +932,42 @@ fn SpaceDetailView(
     let new_task_modal = RwSignal::new(None::<OpenNewTaskState>);
     let detail_modal = RwSignal::new(None::<OpenTaskDetailState>);
     let send_back_target = RwSignal::new(None::<AgentTaskInfo>);
+    let delete_art_confirm = RwSignal::new(None::<AgentArtifactInfo>);
+    let delete_art_busy = RwSignal::new(false);
+    let delete_art_uncertain = RwSignal::new(HashSet::<String>::new());
+    let delete_art_error = RwSignal::new(None::<String>);
+
+    let run_delete_artifact = move |art: AgentArtifactInfo, confirmed: bool| {
+        if delete_art_busy.get_untracked()
+            || delete_art_uncertain.with_untracked(|s| s.contains(&art.id))
+        {
+            return;
+        }
+        delete_art_error.set(None);
+        delete_art_busy.set(true);
+        let id = art.id.clone();
+        spawn_local(async move {
+            match delete_artifact(&id, confirmed).await {
+                DeleteOutcome::Deleted => {
+                    let _ = delete_art_confirm.try_set(None);
+                    let _ = on_refresh.try_run(());
+                }
+                DeleteOutcome::ConfirmFirst => {
+                    let _ = delete_art_confirm.try_set(Some(art));
+                }
+                DeleteOutcome::Error(err) => {
+                    if err.uncertain {
+                        let _ = delete_art_uncertain.try_update(|s| {
+                            s.insert(id.clone());
+                        });
+                        let _ = on_refresh.try_run(());
+                    }
+                    let _ = delete_art_error.try_set(Some(err.message));
+                }
+            }
+            let _ = delete_art_busy.try_set(false);
+        });
+    };
     let autopilot_error = RwSignal::new(None::<String>);
     let autopilot_pending = RwSignal::new(None::<bool>);
     let can_view_dialogs =
@@ -1357,11 +1394,15 @@ fn SpaceDetailView(
                                     }
                                     view! {
                                         <div id="agents-panel-artifacts" role="tabpanel" aria-labelledby="agents-tab-artifacts" class="jds-tabs__panel">
+                                            {move || (delete_art_confirm.get().is_none()).then(|| delete_art_error.get().map(|msg| view! {
+                                                <p class="jds-hint jds-hint--error" role="alert">{msg}</p>
+                                            }))}
                                             <ul class="jds-rows jds-rows--inline" data-space-artifacts="true">
                                                 {space_artifacts.iter().map(|art| {
                                                     let when = format_timestamp(art.at);
                                                     let href = artifact_page_path(&art.space, &art.id, None);
                                                     let to = href.clone();
+                                                    let art_for_del = art.clone();
                                                     view! {
                                                         <li data-artifact-id=art.id.clone()>
                                                             <div class="jds-rows__main">
@@ -1389,6 +1430,26 @@ fn SpaceDetailView(
                                                                     }}
                                                                 </span>
                                                             </div>
+                                                            {can_write.then(|| {
+                                                                let id_for_dis = art.id.clone();
+                                                                view! {
+                                                                    <div class="jds-rows__actions">
+                                                                        <button
+                                                                            type="button"
+                                                                            class="jds-btn jds-btn--quiet jds-btn--sm"
+                                                                            data-action="delete-artifact"
+                                                                            disabled=move || {
+                                                                                delete_art_busy.get()
+                                                                                    || delete_art_uncertain
+                                                                                        .with(|s| s.contains(&id_for_dis))
+                                                                            }
+                                                                            on:click=move |_| run_delete_artifact(art_for_del.clone(), false)
+                                                                        >
+                                                                            "Delete"
+                                                                        </button>
+                                                                    </div>
+                                                                }
+                                                            })}
                                                         </li>
                                                     }
                                                 }).collect_view()}
@@ -1465,6 +1526,33 @@ fn SpaceDetailView(
                         })
                         on_refresh=on_refresh
                     />
+                })
+            }}
+            {move || {
+                if !can_view_dialogs.get() {
+                    return None;
+                }
+                delete_art_confirm.get().map(|art| {
+                    let confirmed_art = art.clone();
+                    let unc_id = art.id.clone();
+                    let close_id = art.id.clone();
+                    view! {
+                        <DeleteArtifactDialog
+                            artifact=art
+                            busy=delete_art_busy
+                            uncertain=Signal::derive(move || {
+                                delete_art_uncertain.with(|s| s.contains(&unc_id))
+                            })
+                            error=delete_art_error
+                            on_confirm=Callback::new(move |_| run_delete_artifact(confirmed_art.clone(), true))
+                            on_close=Callback::new(move |_| {
+                                delete_art_confirm.set(None);
+                                if !delete_art_uncertain.with_untracked(|s| s.contains(&close_id)) {
+                                    delete_art_error.set(None);
+                                }
+                            })
+                        />
+                    }
                 })
             }}
         </div>

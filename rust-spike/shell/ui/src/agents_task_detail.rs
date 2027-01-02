@@ -234,6 +234,10 @@ pub fn TaskDetailDialog(
                                 on_refresh.run(());
                                 reload_tick.update(|n| *n = n.wrapping_add(1));
                             })
+                            on_deleted=Callback::new(move |_| {
+                                on_close.run(());
+                                on_refresh.run(());
+                            })
                         />
                     })}
 

@@ -123,7 +123,7 @@ pub struct ContractV2Script {
 }
 
 pub async fn run_contract_v2(b: &dyn AgentBackend, s: &ContractV2Script) {
-    assert_eq!(SEAM_VERSION, 2);
+    assert_eq!(SEAM_VERSION, 3);
 
     // Every v2 method refuses another owner before doing anything else.
     assert_eq!(
@@ -566,4 +566,30 @@ pub async fn run_contract_v2(b: &dyn AgentBackend, s: &ContractV2Script) {
     )
     .await
     .expect("artifact_reply");
+
+    // Version 3: task_delete and artifact_delete
+    assert_eq!(
+        b.task_delete(&s.stranger, &s.todo_task).await.err(),
+        Some(BackendError::WrongOwner),
+        "task_delete wrong owner"
+    );
+    assert_eq!(
+        b.task_delete(&s.owner, "NO-SUCH-TASK").await.err(),
+        Some(BackendError::NotFound),
+        "task_delete missing"
+    );
+    assert_eq!(
+        b.artifact_delete(&s.stranger, &s.artifact_id).await.err(),
+        Some(BackendError::WrongOwner),
+        "artifact_delete wrong owner"
+    );
+    assert_eq!(
+        b.artifact_delete(&s.owner, "no-such-art").await.err(),
+        Some(BackendError::NotFound),
+        "artifact_delete missing"
+    );
+    assert!(matches!(
+        b.artifact_delete(&s.owner, "../escape").await,
+        Err(BackendError::Refused(_))
+    ));
 }

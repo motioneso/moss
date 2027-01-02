@@ -581,6 +581,14 @@ impl AgentBackend for SlowChatBackend {
     ) -> Result<(), BackendError> {
         Err(BackendError::NotFound)
     }
+
+    async fn task_delete(&self, _: &OwnerId, _: &str) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn artifact_delete(&self, _: &OwnerId, _: &str) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
 }
 
 /// Regression test for JS-801: when slow/retrying `agents.keep-chat` jobs back up the
