@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-color-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Per-space mode control, phone</title>
+    <link rel="stylesheet" href="../2026-12-18-moss-as-agent-harness-design/assets/app.css" />
+    <link rel="stylesheet" href="../2026-12-18-moss-as-agent-harness-design/mockup.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body>
+    <div class="mk-m3">
+      <div class="mk-m3__status">
+        <span>6:16</span>
+        <span class="mk-inline"
+          ><svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M2 20h.01"></path>
+            <path d="M7 20v-4"></path>
+            <path d="M12 20v-8"></path>
+            <path d="M17 20V8"></path>
+            <path d="M22 4v16"></path></svg
+          ><svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 20h.01"></path>
+            <path d="M2 8.82a15 15 0 0 1 20 0"></path>
+            <path d="M5 12.859a10 10 0 0 1 14 0"></path>
+            <path d="M8.5 16.429a5 5 0 0 1 7 0"></path></svg
+          ><svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect width="16" height="10" x="2" y="7" rx="2" ry="2"></rect>
+            <line x1="22" x2="22" y1="11" y2="13"></line>
+            <line x1="6" x2="6" y1="11" y2="13"></line>
+            <line x1="10" x2="10" y1="11" y2="13"></line>
+            <line x1="14" x2="14" y1="11" y2="13"></line></svg
+        ></span>
+      </div>
+      <div class="mk-m3__bar">
+        <button class="mk-m3__ib" type="button" aria-label="Back">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m12 19-7-7 7-7"></path>
+            <path d="M19 12H5"></path>
+          </svg>
+        </button>
+        <div class="mk-m3__title">
+          <span class="mk-m3__titletext">Spaces</span>
+          <span class="mk-m3__subtitle">Agents</span>
+        </div>
+      </div>
+      <div class="mk-m3__scroll">
+        <div class="cd-m3-space-list">
+          <section class="cd-m3-space-card">
+            <div class="cd-m3-space-head">
+              <div>
+                <div class="cd-m3-space-title">Moss</div>
+                <div class="cd-m3-space-sub">This server · 2 open tasks</div>
+              </div>
+              <span class="jds-indicator jds-indicator--drift"
+                ><span class="jds-indicator__dot"></span>Coordinator working</span
+              >
+            </div>
+            <div>
+              <span class="cd-m3-field-label">Main Moss</span>
+              <div class="cd-m3-seg" role="group" aria-label="Main Moss mode for Moss">
+                <button type="button" class="cd-m3-seg__opt" aria-pressed="false">Off</button
+                ><button type="button" class="cd-m3-seg__opt" aria-pressed="false">Ask first</button
+                ><button type="button" class="cd-m3-seg__opt" aria-pressed="true">On</button>
+              </div>
+            </div>
+            <div class="cd-m3-switch-row">
+              <span>Shares facts</span>
+              <label class="jds-switch">
+                <input type="checkbox" role="switch" aria-label="Shares facts for Moss" checked />
+                <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
+              </label>
+            </div>
+          </section>
+          <section class="cd-m3-space-card">
+            <div class="cd-m3-space-head">
+              <div>
+                <div class="cd-m3-space-title">Garden planner</div>
+                <div class="cd-m3-space-sub">This server · 4 open tasks</div>
+              </div>
+              <span class="jds-indicator jds-indicator--drift"
+                ><span class="jds-indicator__dot"></span>Coordinator working</span
+              >
+            </div>
+            <div>
+              <span class="cd-m3-field-label">Main Moss</span>
+              <div class="cd-m3-seg" role="group" aria-label="Main Moss mode for Garden planner">
+                <button type="button" class="cd-m3-seg__opt" aria-pressed="false">Off</button
+                ><button type="button" class="cd-m3-seg__opt" aria-pressed="true">Ask first</button
+                ><button type="button" class="cd-m3-seg__opt" aria-pressed="false">On</button>
+              </div>
+            </div>
+            <div class="cd-m3-switch-row">
+              <span>Shares facts</span>
+              <label class="jds-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label="Shares facts for Garden planner"
+                  checked
+                />
+                <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
+              </label>
+            </div>
+          </section>
+          <section class="cd-m3-space-card">
+            <div class="cd-m3-space-head">
+              <div>
+                <div class="cd-m3-space-title">Recipe site</div>
+                <div class="cd-m3-space-sub">Studio PC · 1 open task</div>
+              </div>
+              <span class="jds-indicator jds-indicator--idle"
+                ><span class="jds-indicator__dot"></span>Coordinator idle</span
+              >
+            </div>
+            <div>
+              <span class="cd-m3-field-label">Main Moss</span>
+              <div class="cd-m3-seg" role="group" aria-label="Main Moss mode for Recipe site">
+                <button type="button" class="cd-m3-seg__opt" aria-pressed="true">Off</button
+                ><button type="button" class="cd-m3-seg__opt" aria-pressed="false">Ask first</button
+                ><button type="button" class="cd-m3-seg__opt" aria-pressed="false">On</button>
+              </div>
+            </div>
+            <div class="cd-m3-switch-row">
+              <span>Shares facts</span>
+              <label class="jds-switch">
+                <input type="checkbox" role="switch" aria-label="Shares facts for Recipe site" />
+                <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
+              </label>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
