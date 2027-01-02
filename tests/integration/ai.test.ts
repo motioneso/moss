@@ -196,7 +196,8 @@ describe("AI provider foundation", () => {
       "app.ai_route_spend_totals",
       "app.ai_routing_policies",
       "app.ai_decision_receipts",
-      "app.ai_task_outcomes"
+      "app.ai_task_outcomes",
+      "app.ai_task_routes"
     ]);
     expect(manifest?.settings?.[0]).toMatchObject({
       id: "ai.user-settings",

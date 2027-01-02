@@ -97,6 +97,38 @@ pub trait Lifecycle: Send + Sync {
     }
     fn discard_snapshot(&self, id: &str, snapshot: &str) -> Result<()>;
 }
+/// Reads and compiles every active module, writing only to the compile cache. The update trial
+/// uses this because [`Installer::new`] repairs and cleans the module folder as it opens.
+pub fn check_installed(
+    data: &Path,
+    state: &State,
+    moss: &Version,
+    cache: Option<(std::path::PathBuf, safety_core::secret::Secret)>,
+) -> Result<()> {
+    let active: Vec<_> = state
+        .installed
+        .values()
+        .filter(|m| !m.is_blocked())
+        .collect();
+    if active.is_empty() {
+        return Ok(());
+    }
+    let blobs = vault::Root::open(&data.join("modules"))?.subdir("blobs/sha256")?;
+    let limits = crate::runtime::Limits::default();
+    let host = match cache {
+        Some((path, key)) => Host::cached(limits, &path, key)?,
+        None => Host::new(limits)?,
+    };
+    crate::warmup::run_parallel(active.len(), crate::warmup::threads(), |at| {
+        let digest = &active[at].digest;
+        ensure!(trust::valid_digest(digest), "Invalid installed digest");
+        let package = Package::read(&blobs.read(digest)?, digest, moss)?;
+        match package.files.get("code/module.wasm") {
+            Some(wasm) => host.warm(wasm),
+            None => Ok(()),
+        }
+    })
+}
 pub struct Installer {
     pub(crate) root: vault::Root,
     pub(crate) catalog: Arc<dyn CatalogStore>,

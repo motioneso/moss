@@ -1,6 +1,6 @@
-//! Settings / This server: the People and Devices panes.
+//! Settings / This server: the People pane, and the linked devices on the Devices page.
 //!
-//! People is admin-only and shows names, roles and status, never anyone's data. Devices lists
+//! People is admin-only and shows names, roles and status, never anyone's data. Linked lists
 //! every linked device for an admin and only the actor's own for a member. A change that keeps its
 //! row reports on that row; one that drops the row (approve, reject, remove) reports on its section.
 //! Every destructive change asks first, and the ones that cut a person off ask for their name.
@@ -63,36 +63,36 @@ struct Devices {
 
 /// One change waiting on a yes in the confirm dialog.
 #[derive(Clone)]
-struct Ask {
-    title: String,
-    desc: String,
-    button: &'static str,
+pub(crate) struct Ask {
+    pub title: String,
+    pub desc: String,
+    pub button: &'static str,
     /// The name the person must type before the button works.
-    typed: Option<String>,
-    change: Change,
+    pub typed: Option<String>,
+    pub change: Change,
 }
 
 /// One request against a row, with the words its status line shows.
 #[derive(Clone)]
-struct Change {
-    key: String,
-    method: Method,
-    path: String,
-    body: Option<Value>,
-    working: &'static str,
-    done: String,
+pub(crate) struct Change {
+    pub key: String,
+    pub method: Method,
+    pub path: String,
+    pub body: Option<Value>,
+    pub working: &'static str,
+    pub done: String,
 }
 
 const WAITING: &str = "people:waiting";
 const SIGNUP: &str = "people:signup";
 const LINKED: &str = "devices:linked";
 
-fn row_busy(store: ActionStore, key: String) -> Signal<bool> {
+pub(crate) fn row_busy(store: ActionStore, key: String) -> Signal<bool> {
     Signal::derive(move || matches!(store.state(&key).get(), ActionState::Working(_)))
 }
 
 /// Runs one change and reloads the list when it lands.
-fn run(store: ActionStore, change: Change, place: &'static str, reload: Callback<()>) {
+pub(crate) fn run(store: ActionStore, change: Change, place: &'static str, reload: Callback<()>) {
     if store.is_busy(&change.key) {
         return;
     }
@@ -136,7 +136,7 @@ fn role(p: &Person) -> &'static str {
 }
 
 #[component]
-fn Confirm(ask: RwSignal<Option<Ask>>, on_yes: Callback<Change>) -> impl IntoView {
+pub(crate) fn Confirm(ask: RwSignal<Option<Ask>>, on_yes: Callback<Change>) -> impl IntoView {
     let typing = RwSignal::new(String::new());
     let close = Callback::new(move |_| ask.set(None));
     move || {
@@ -419,7 +419,7 @@ pub fn PeoplePane() -> impl IntoView {
 }
 
 #[component]
-pub fn DevicesPane(is_admin: bool) -> impl IntoView {
+pub fn LinkedDevices(is_admin: bool) -> impl IntoView {
     let store = expect_context::<ActionStore>();
     let devices = RwSignal::new(None::<Result<Vec<Device>, String>>);
     let ask = RwSignal::new(None::<Ask>);
@@ -477,8 +477,6 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
     };
 
     view! {
-        <div class="catalog-page you-pane">
-            <PaneHead title="Devices" />
             <section class="jds-setting-section" aria-labelledby="devices-linked">
                 <div class="jds-setting-section__head">
                     <h2 id="devices-linked" class="jds-setting-section__title">"Linked"</h2>
@@ -497,6 +495,5 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
                     on_check=Callback::new(move |_| { store.set(LINKED, ActionState::Idle); load.run(()); }) />
             </section>
             <Confirm ask=ask on_yes=apply />
-        </div>
     }
 }

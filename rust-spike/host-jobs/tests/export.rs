@@ -133,6 +133,51 @@ async fn plant(root: &Client, who: &Person) {
     )
     .await
     .unwrap();
+    root.execute(
+        "INSERT INTO app.ai_task_routes(owner_user_id,task_ref,space_id,decision_id) VALUES($1,$2,'s',$3)",
+        &[&id, &format!("ROUTE-{t}-MARK"), &decision],
+    )
+    .await
+    .unwrap();
+    // Coordinator dispatch tables and space dispatch_mode, each carrying this person's mark.
+    let main_thread = Uuid::new_v4();
+    let main_turn = Uuid::new_v4();
+    let dispatch_id = Uuid::new_v4();
+    root.execute(
+        "INSERT INTO app.chat_threads(id,owner_user_id,title,incognito,surface,is_main,last_active_at) \
+         VALUES($1,$2,'Main',false,'drawer',true,now())",
+        &[&main_thread, &id],
+    )
+    .await
+    .unwrap();
+    root.execute(
+        "INSERT INTO app.agent_spaces(owner_user_id,space_id,name,learn_facts,dispatch_mode) \
+         VALUES($1,$2,'Space',false,'ask_first')",
+        &[&id, &format!("SPACE-{t}-MARK")],
+    )
+    .await
+    .unwrap();
+    root.execute(
+        "INSERT INTO app.coordinator_dispatches(id,owner_user_id,main_thread_id,main_turn_id,space_id,dispatch_kind,status) \
+         VALUES($1,$2,$3,$4,$5,'message','sent')",
+        &[&dispatch_id, &id, &main_thread, &main_turn, &format!("DISPATCH-{t}-MARK")],
+    )
+    .await
+    .unwrap();
+    root.execute(
+        "INSERT INTO app.coordinator_task_state(owner_user_id,space_id,task_ref,last_status,last_activity_at,activity_hash) \
+         VALUES($1,$2,'JS-1','working',now(),'hash-1')",
+        &[&id, &format!("TASKSTATE-{t}-MARK")],
+    )
+    .await
+    .unwrap();
+    root.execute(
+        "INSERT INTO app.coordinator_space_state(owner_user_id,space_id,offline_notice) \
+         VALUES($1,$2,'none')",
+        &[&id, &format!("SPACESTATE-{t}-MARK")],
+    )
+    .await
+    .unwrap();
 }
 
 async fn fixture() -> Fixture {
@@ -360,6 +405,26 @@ async fn build_writes_the_owners_archive_and_nothing_of_anyone_else_or_any_secre
         );
     }
     assert_eq!(
+        archive["sections"]["agents"]["spaces"][0]["spaceId"],
+        format!("SPACE-{tag}-MARK")
+    );
+    assert_eq!(
+        archive["sections"]["agents"]["spaces"][0]["dispatchMode"],
+        "ask_first"
+    );
+    assert_eq!(
+        archive["sections"]["agents"]["coordinatorDispatches"][0]["spaceId"],
+        format!("DISPATCH-{tag}-MARK")
+    );
+    assert_eq!(
+        archive["sections"]["agents"]["coordinatorTaskState"][0]["spaceId"],
+        format!("TASKSTATE-{tag}-MARK")
+    );
+    assert_eq!(
+        archive["sections"]["agents"]["coordinatorSpaceState"][0]["spaceId"],
+        format!("SPACESTATE-{tag}-MARK")
+    );
+    assert_eq!(
         archive["sections"]["module_kv"][0]["value"],
         format!("KV-{tag}-MARK")
     );
@@ -469,12 +534,17 @@ async fn the_isolation_and_secret_checks_fail_when_a_guard_is_removed() {
         "control: without both guards the second person's task must appear"
     );
 
-    // Each router query needs its owner filter whenever row security is not in force.
+    // Each router and coordinator query needs its owner filter whenever row security is not in force.
     for (query, mark) in [
         ("aiRoutingPolicies", "POLICY"),
         ("aiDecisionReceipts", "RECEIPT"),
         ("aiSpendLedger", "SPEND"),
         ("aiTaskOutcomes", "OUTCOME"),
+        ("aiTaskRoutes", "ROUTE"),
+        ("agentSpaces", "SPACE"),
+        ("coordinatorDispatches", "DISPATCH"),
+        ("coordinatorTaskState", "TASKSTATE"),
+        ("coordinatorSpaceState", "SPACESTATE"),
     ] {
         let theirs = format!("{mark}-{}-MARK", f.b.tag);
         let broken = without_owner_filter(query);
@@ -554,13 +624,18 @@ async fn the_real_queries_all_run_as_the_worker_role() {
     let f = fixture().await;
     let text = f.archive_as_worker(QUERIES, f.a.id).await;
     let archive: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(archive["sections"].as_object().unwrap().len(), 26);
+    assert_eq!(archive["sections"].as_object().unwrap().len(), 27);
+    assert!(archive["sections"]["approved_devices"].is_array());
+    assert!(archive["sections"]["agents"]["actions"].is_array());
     assert!(archive["sections"]["agents"]["spaces"].is_array());
     assert!(archive["sections"]["agents"]["threads"].is_array());
     assert!(archive["sections"]["agents"]["messageSources"].is_array());
     assert!(archive["sections"]["agents"]["importRuns"].is_array());
     assert!(archive["sections"]["agents"]["importedNotes"].is_array());
     assert!(archive["sections"]["agents"]["links"].is_array());
+    assert!(archive["sections"]["agents"]["coordinatorDispatches"].is_array());
+    assert!(archive["sections"]["agents"]["coordinatorTaskState"].is_array());
+    assert!(archive["sections"]["agents"]["coordinatorSpaceState"].is_array());
     let again = f.archive_as_worker(QUERIES, f.a.id).await;
     assert_eq!(text.len() > 1000, again.len() > 1000);
     let _ = build_archive;

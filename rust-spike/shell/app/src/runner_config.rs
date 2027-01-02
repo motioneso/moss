@@ -147,6 +147,28 @@ fn program_names(name: &str, windows: bool) -> Vec<String> {
     names
 }
 
+/// Whether the agents on this server are boxed in. True only when the runner said so and no
+/// account has since been given the person's own home folder. Anything unknown counts as not.
+pub fn agents_boxed(runner: Option<&Path>) -> bool {
+    let Some(runner) = runner else {
+        return false;
+    };
+    if !moss_agents::confine::boundary_recorded(runner) {
+        return false;
+    }
+    match std::fs::read_to_string(runner.join(FILE)) {
+        Ok(raw) => serde_json::from_str::<Value>(&raw).is_ok_and(|all| {
+            all["accounts"].as_object().is_some_and(|accounts| {
+                accounts
+                    .values()
+                    .all(|entry| entry["person_home"].as_bool() != Some(true))
+            })
+        }),
+        // A runner whose accounts are fixed in its own config writes no file here.
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 /// The person's own home folder, where they may have installed an agent themselves.
 pub fn person_home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
@@ -357,6 +379,26 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_server_counts_as_boxed_only_when_everything_says_so() {
+        let dir = scratch();
+        let root = dir.as_path();
+        assert!(!super::agents_boxed(None));
+        assert!(!super::agents_boxed(Some(root)), "the runner said nothing");
+        moss_agents::confine::record_boundary(root, false).unwrap();
+        assert!(!super::agents_boxed(Some(root)));
+        moss_agents::confine::record_boundary(root, true).unwrap();
+        assert!(super::agents_boxed(Some(root)));
+        let accounts = root.join(super::FILE);
+        std::fs::write(&accounts, r#"{"accounts":{"a":{"person_home":false}}}"#).unwrap();
+        assert!(super::agents_boxed(Some(root)));
+        std::fs::write(&accounts, r#"{"accounts":{"a":{"person_home":true}}}"#).unwrap();
+        assert!(!super::agents_boxed(Some(root)));
+        std::fs::write(&accounts, "not json").unwrap();
+        assert!(!super::agents_boxed(Some(root)));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     use super::*;
 
     fn scratch() -> PathBuf {

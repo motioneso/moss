@@ -35,7 +35,7 @@ pub fn TaskDetailDialog(
     task_ref: String,
     space_name: String,
     coordinator_key: Option<String>,
-    is_linked_owner: bool,
+    can_write: bool,
     overview_task: Signal<Option<AgentTaskInfo>>,
     busy_accept: RwSignal<HashSet<String>>,
     on_accept: Callback<String>,
@@ -225,7 +225,7 @@ pub fn TaskDetailDialog(
                         }
                     }}
 
-                    {is_linked_owner.then(|| view! {
+                    {can_write.then(|| view! {
                         <TaskControls
                             task_ref=tref.get_value()
                             task=active_task
@@ -233,6 +233,10 @@ pub fn TaskDetailDialog(
                             on_changed=Callback::new(move |_| {
                                 on_refresh.run(());
                                 reload_tick.update(|n| *n = n.wrapping_add(1));
+                            })
+                            on_deleted=Callback::new(move |_| {
+                                on_close.run(());
+                                on_refresh.run(());
                             })
                         />
                     })}
@@ -293,7 +297,7 @@ pub fn TaskDetailDialog(
                                 "Open chat"
                             </button>
                         }.into_any()
-                    } else if can_ask_to_start_task(&status, is_linked_owner, coord_key.is_some()) {
+                    } else if can_ask_to_start_task(&status, can_write, coord_key.is_some()) {
                         let ckey = coord_key.unwrap_or_default();
                         view! {
                             <button
@@ -352,8 +356,8 @@ pub fn TaskDetailDialog(
                         .get()
                         .map(|t| t.status)
                         .unwrap_or_default();
-                    let offer_sb = can_send_back_task(&status, is_linked_owner);
-                    let offer_accept = can_accept_task(&status, is_linked_owner);
+                    let offer_sb = can_send_back_task(&status, can_write);
+                    let offer_accept = can_accept_task(&status, can_write);
                     let accept_ref = tref.get_value();
                     let busy_ref = accept_ref.clone();
                     view! {

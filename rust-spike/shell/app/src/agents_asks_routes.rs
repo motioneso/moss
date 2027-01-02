@@ -14,11 +14,14 @@ use moss_agent_backend::{
     validate_ask_answer, Ask, AskAnswer, AskKind, BackendError, CoordinatorStatus, Overview,
     OwnerId, QuestionAnswer, Space, SpaceId, Status, Task,
 };
+use moss_chat_store::agents::{ActionOutcome, ActionTargetKind, AgentAction};
 use safety_core::access::AccessContext;
+use safety_core::devices::Talker;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
-use crate::agents_routes::{err_reply, json_reply, secs, AgentsApi};
+use crate::agents_routes::{backend_action_outcome, err_reply, json_reply, secs, AgentsApi};
 use crate::agents_task_routes::{overview_error_reply, require_owner, TaskRouteEnv};
 use crate::Accounts;
 
@@ -28,11 +31,12 @@ const UNCERTAIN_REPLY: &str = "No reply from Herdr. Check before you try again."
 const ANSWERED_REPLY: &str = "Already answered.";
 const REFUSED_REPLY: &str = "Herdr did not take the answer. Answer it in the Herdr window.";
 
-/// One decision. Anything else, such as an "always allow", does not parse.
+/// One decision. `AlwaysAllow` parses so the Drive check below can refuse it explicitly.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "decision", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AnswerBody {
     Allow {},
+    AlwaysAllow {},
     Deny {},
     ApprovePlan {},
     KeepPlanning { note: String },
@@ -53,6 +57,7 @@ impl AnswerBody {
     fn into_answer(self) -> Result<AskAnswer, &'static str> {
         Ok(match self {
             AnswerBody::Allow {} => AskAnswer::Allow,
+            AnswerBody::AlwaysAllow {} => AskAnswer::AlwaysAllow,
             AnswerBody::Deny {} => AskAnswer::Deny,
             AnswerBody::ApprovePlan {} => AskAnswer::ApprovePlan,
             AnswerBody::KeepPlanning { note } => AskAnswer::KeepPlanning(note),
@@ -72,6 +77,7 @@ impl AnswerBody {
     fn word(&self) -> &'static str {
         match self {
             AnswerBody::Allow {} => "allow",
+            AnswerBody::AlwaysAllow {} => "always_allow",
             AnswerBody::Deny {} => "deny",
             AnswerBody::ApprovePlan {} => "approve_plan",
             AnswerBody::KeepPlanning { .. } => "keep_planning",
@@ -177,10 +183,18 @@ pub async fn get_asks(
 pub async fn post_ask_answer(
     State(accounts): State<Arc<Accounts>>,
     Extension(access): Extension<AccessContext>,
+    talker: Option<Extension<Talker>>,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
-    handle_post_ask_answer_with(&AgentsApi::from_accounts(&accounts), &access, &id, &body).await
+    handle_post_ask_answer_with_device(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        &id,
+        &body,
+        talker.map(|Extension(t)| t.device_id()),
+    )
+    .await
 }
 
 pub(crate) async fn handle_get_asks_with(
@@ -211,11 +225,22 @@ pub(crate) async fn handle_get_asks_with(
     )
 }
 
+#[cfg(test)]
 pub(crate) async fn handle_post_ask_answer_with(
     env: &dyn TaskRouteEnv,
     access: &AccessContext,
     ask_id: &str,
     body: &[u8],
+) -> Response {
+    handle_post_ask_answer_with_device(env, access, ask_id, body, None).await
+}
+
+pub(crate) async fn handle_post_ask_answer_with_device(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+    ask_id: &str,
+    body: &[u8],
+    device_id: Option<Uuid>,
 ) -> Response {
     // Ownership comes first, so another account gets 403 whatever it sends.
     let owner = match require_owner(env, access).await {
@@ -230,6 +255,17 @@ pub(crate) async fn handle_post_ask_answer_with(
         Ok(answer) => answer,
         Err(why) => return err_reply(StatusCode::BAD_REQUEST, why),
     };
+    // Always allow needs Drive access (Phase E). Refused before calling the backend.
+    if matches!(answer, AskAnswer::AlwaysAllow) {
+        return json_reply(
+            StatusCode::FORBIDDEN,
+            json!({
+                "error": "Always allow is not available from Moss yet",
+                "code": "drive_required",
+                "level": "talk",
+            }),
+        );
+    }
     let Some(backend) = env.backend().await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
     };
@@ -253,9 +289,25 @@ pub(crate) async fn handle_post_ask_answer_with(
     if let Err(err) = validate_ask_answer(ask, &answer) {
         return answer_error_reply(err, true);
     }
+    let action_id = match env
+        .start_action(
+            access,
+            AgentAction::AnswerAsk,
+            Some((ActionTargetKind::Card, ask_id)),
+            device_id,
+        )
+        .await
+    {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
     if let Err(err) = backend.answer_ask(&owner, ask_id, answer).await {
+        env.finish_action(access, action_id, backend_action_outcome(&err))
+            .await;
         return answer_error_reply(err, false);
     }
+    env.finish_action(access, action_id, ActionOutcome::Done)
+        .await;
 
     // Fixed server log entry: the request id and the kind of decision, never any text.
     env.log_event(

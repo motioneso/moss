@@ -22,26 +22,30 @@ async fn write(builder: RequestBuilder, body: Value) -> Result<(), AgentWriteErr
         .map_err(|e| AgentWriteError {
             message: crate::api::unreachable(e),
             uncertain: false,
+            approval_required: false,
         })?
         .send()
         .await
         .map_err(|_| AgentWriteError {
             message: "Could not reach Moss. Check before you try again.".to_string(),
             uncertain: true,
+            approval_required: false,
         })?;
     let status = response.status();
     if (200..=299).contains(&status) {
         return Ok(());
     }
-    let message = response
-        .json::<Value>()
-        .await
-        .ok()
-        .and_then(|v| v["error"].as_str().map(str::to_owned))
+    let body = response.json::<Value>().await.unwrap_or(Value::Null);
+    let approval_required =
+        status == 403 && body["code"].as_str() == Some("device_approval_required");
+    let message = body["error"]
+        .as_str()
+        .map(str::to_owned)
         .unwrap_or_else(|| format!("That didn't work ({status})"));
     Err(AgentWriteError {
         message,
         uncertain: status == 504,
+        approval_required,
     })
 }
 
@@ -60,6 +64,73 @@ async fn set_autopilot(space_id: &str, on: bool) -> Result<(), AgentWriteError> 
     write(Request::put(&url), json!({ "on": on })).await
 }
 
+pub enum DeleteOutcome {
+    Deleted,
+    ConfirmFirst,
+    Error(AgentWriteError),
+}
+
+async fn delete_request(url: &str, confirmed: bool) -> DeleteOutcome {
+    let body = if confirmed {
+        json!({ "confirmed": true })
+    } else {
+        json!({})
+    };
+    let req = match Request::delete(url).json(&body) {
+        Ok(r) => r,
+        Err(e) => {
+            return DeleteOutcome::Error(AgentWriteError {
+                message: crate::api::unreachable(e),
+                uncertain: false,
+                approval_required: false,
+            });
+        }
+    };
+    let response = match req.send().await {
+        Ok(r) => r,
+        Err(_) => {
+            return DeleteOutcome::Error(AgentWriteError {
+                message: "Moss doesn't know if this worked".to_string(),
+                uncertain: true,
+                approval_required: false,
+            });
+        }
+    };
+    let status = response.status();
+    if (200..=299).contains(&status) {
+        return DeleteOutcome::Deleted;
+    }
+    let body = response.json::<Value>().await.unwrap_or(Value::Null);
+    if status == 409 && body["code"].as_str() == Some("confirm_first") {
+        return DeleteOutcome::ConfirmFirst;
+    }
+    let approval_required =
+        status == 403 && body["code"].as_str() == Some("device_approval_required");
+    let message = body["error"]
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("That didn't work ({status})"));
+    DeleteOutcome::Error(AgentWriteError {
+        message,
+        uncertain: status == 504,
+        approval_required,
+    })
+}
+
+pub async fn delete_task(task_ref: &str, confirmed: bool) -> DeleteOutcome {
+    let url = format!("/api/agents/tasks/{}", encode_segment(task_ref));
+    delete_request(&url, confirmed).await
+}
+
+pub async fn delete_artifact(id: &str, confirmed: bool) -> DeleteOutcome {
+    let url = format!("/api/agents/artifacts/{}", encode_segment(id));
+    delete_request(&url, confirmed).await
+}
+
+pub fn task_delete_prompt(title: &str, task_ref: &str) -> String {
+    format!("Delete \"{title}\" ({task_ref})? This removes it from Herdr and cannot be undone.")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
     Stop,
@@ -72,6 +143,7 @@ pub enum Control {
     Note,
     Comment,
     Close,
+    Delete,
 }
 
 impl Control {
@@ -87,6 +159,7 @@ impl Control {
             Control::Note => "Add note",
             Control::Comment => "Comment",
             Control::Close => "Close task",
+            Control::Delete => "Delete task",
         }
     }
 
@@ -102,6 +175,7 @@ impl Control {
             Control::Note => "note",
             Control::Comment => "comment",
             Control::Close => "close",
+            Control::Delete => "delete",
         }
     }
 }
@@ -137,6 +211,9 @@ pub fn task_controls(status: &str, held: bool, agent_running: bool) -> Vec<Contr
     if !done {
         out.push(Control::Close);
     }
+    if status != "working" && !agent_running {
+        out.push(Control::Delete);
+    }
     out
 }
 
@@ -153,8 +230,9 @@ const COMMON: [Control; 7] = [
 const SHOWN: usize = 3;
 
 /// Splits a task's controls into the buttons on show and the ones under More.
+/// `Control::Delete` always stays under More, even when few controls are offered.
 pub fn split_controls(all: Vec<Control>) -> (Vec<Control>, Vec<Control>) {
-    if all.len() <= SHOWN {
+    if all.len() <= SHOWN && !all.contains(&Control::Delete) {
         return (all, Vec::new());
     }
     let shown: Vec<Control> = COMMON
@@ -196,6 +274,7 @@ pub fn TaskControls(
     /// `held` and `brief` come from the task detail, so nothing is offered until it loads.
     detail: Memo<Option<(bool, String)>>,
     on_changed: Callback<()>,
+    on_deleted: Callback<()>,
 ) -> impl IntoView {
     let tref = StoredValue::new(task_ref);
     let open = RwSignal::new(None::<Control>);
@@ -239,7 +318,39 @@ pub fn TaskControls(
         }
     };
 
+    let run_delete = move |confirmed: bool| {
+        if busy.get_untracked() || uncertain.get_untracked() {
+            return;
+        }
+        error.set(None);
+        busy.set(true);
+        let target = tref.get_value();
+        spawn_local(async move {
+            match delete_task(&target, confirmed).await {
+                DeleteOutcome::Deleted => {
+                    let _ = open.try_set(None);
+                    let _ = on_deleted.try_run(());
+                }
+                DeleteOutcome::ConfirmFirst => {
+                    let _ = open.try_set(Some(Control::Delete));
+                }
+                DeleteOutcome::Error(err) => {
+                    if err.uncertain {
+                        let _ = uncertain.try_set(true);
+                        let _ = on_changed.try_run(());
+                    }
+                    let _ = error.try_set(Some(err.message));
+                }
+            }
+            let _ = busy.try_set(false);
+        });
+    };
+
     let run = move |control: Control| {
+        if control == Control::Delete {
+            run_delete(true);
+            return;
+        }
         if busy.get_untracked() || uncertain.get_untracked() {
             return;
         }
@@ -265,6 +376,7 @@ pub fn TaskControls(
                     let body = json!({ "kind": control.action(), "text": typed });
                     change_task(&target, body).await
                 }
+                Control::Delete => unreachable!(),
             };
             match result {
                 Ok(()) => {
@@ -295,6 +407,7 @@ pub fn TaskControls(
                 open.set(Some(control));
             }
             Control::Close => open.set(Some(control)),
+            Control::Delete => run_delete(false),
             _ => run(control),
         }
     };
@@ -394,6 +507,39 @@ pub fn TaskControls(
         })}
 
         {move || open.get().map(|control| {
+            if control == Control::Delete {
+                let target_ref = tref.get_value();
+                let title = task
+                    .get()
+                    .map(|t| t.title)
+                    .unwrap_or_else(|| target_ref.clone());
+                let prompt = task_delete_prompt(&title, &target_ref);
+                return view! {
+                    <div class="jds-inset" data-task-delete-confirm="true">
+                        <p>{prompt}</p>
+                        <div class="agents-sendback__actions">
+                            <button
+                                type="button"
+                                class="jds-btn jds-btn--danger jds-btn--sm"
+                                data-action="confirm-delete"
+                                disabled=locked
+                                on:click=move |_| run_delete(true)
+                            >
+                                "Delete task"
+                            </button>
+                            <button
+                                type="button"
+                                class="jds-btn jds-btn--quiet jds-btn--sm"
+                                data-action="cancel-control"
+                                disabled=move || busy.get()
+                                on:click=move |_| open.set(None)
+                            >
+                                "Cancel"
+                            </button>
+                        </div>
+                    </div>
+                }.into_any();
+            }
             if control == Control::Close {
                 return view! {
                     <div class="jds-inset" data-task-close-confirm="true">
@@ -596,7 +742,12 @@ mod tests {
                     assert!(shown.contains(control) != more.contains(control), "{case}");
                 }
                 assert!(shown.len() <= SHOWN, "{case}");
-                assert_eq!(more.is_empty(), all.len() <= SHOWN, "{case}");
+                assert!(!shown.contains(&Control::Delete), "{case}");
+                assert_eq!(
+                    more.is_empty(),
+                    all.len() <= SHOWN && !all.contains(&Control::Delete),
+                    "{case}"
+                );
                 if all.contains(&Control::Stop) {
                     assert!(shown.contains(&Control::Stop), "{case}");
                 }
@@ -610,8 +761,22 @@ mod tests {
         assert_eq!(shown, [Control::Hold, Control::Note, Control::Edit]);
         assert_eq!(
             more,
-            [Control::MoveFirst, Control::MoveLast, Control::Close]
+            [
+                Control::MoveFirst,
+                Control::MoveLast,
+                Control::Close,
+                Control::Delete,
+            ]
         );
+    }
+
+    #[test]
+    fn delete_is_offered_only_when_not_working() {
+        assert!(!task_controls("working", false, false).contains(&Control::Delete));
+        assert!(!task_controls("working", false, true).contains(&Control::Delete));
+        assert!(!task_controls("ready", false, true).contains(&Control::Delete));
+        assert!(task_controls("todo", false, false).contains(&Control::Delete));
+        assert!(task_controls("done", false, false).contains(&Control::Delete));
     }
 
     #[test]

@@ -120,6 +120,7 @@ describe("dataLifecycle cascade-truth (#801 Phase A)", () => {
     const tableNames = cascadeTables.map((entry) => entry.table).sort();
     expect(tableNames).toEqual(
       [
+        "app.agent_action_log",
         "app.agent_import_runs",
         "app.agent_imported_notes",
         "app.agent_links",
@@ -144,6 +145,9 @@ describe("dataLifecycle cascade-truth (#801 Phase A)", () => {
         "app.chat_unread_messages",
         "app.chat_user_memory_settings",
         "app.chat_voice_requests",
+        "app.coordinator_dispatches",
+        "app.coordinator_space_state",
+        "app.coordinator_task_state",
         "app.heartbeat_allowance_charges",
         "app.heartbeat_findings",
         "app.heartbeat_mutes",

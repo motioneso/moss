@@ -16,6 +16,7 @@ pub fn AgentBoardCard(
     task: AgentTaskInfo,
     space_name: String,
     is_linked_owner: bool,
+    can_write: bool,
     busy_accept: RwSignal<HashSet<String>>,
     on_accept: Callback<String>,
     on_open_detail: Callback<String>,
@@ -24,8 +25,8 @@ pub fn AgentBoardCard(
 ) -> impl IntoView {
     let open_chat = use_context::<OpenAgentChat>();
     let (dot_cls, status_label) = task_status_meta(&task.status);
-    let show_accept = can_accept_task(&task.status, is_linked_owner);
-    let show_send_back = can_send_back_task(&task.status, is_linked_owner);
+    let show_accept = can_accept_task(&task.status, can_write);
+    let show_send_back = can_send_back_task(&task.status, can_write);
     let tref = task.reference.clone();
     let tref_detail = tref.clone();
     let tref_accept = tref.clone();
@@ -108,7 +109,7 @@ pub fn AgentBoardCard(
             <Show when=move || in_terminal.get()>
                 <p class="agents-tcard__line">"Waiting in its terminal. Answer it in the Herdr window."</p>
             </Show>
-            <Show when=move || coordinator.with(Option::is_some)>
+            <Show when=move || can_write && coordinator.with(Option::is_some)>
                 <div class="agents-tcard__actions">
                     <button
                         type="button"

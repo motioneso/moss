@@ -14,12 +14,13 @@ use serde_json::{json, Value};
 
 use crate::agents_artifact::{
     artifact_page_path, fetch_evidence, parse_artifact_path, proof_destination, ArtifactViewer,
+    DeleteArtifactDialog,
 };
 use crate::agents_board_card::AgentBoardCard;
 use crate::agents_drawer::{task_status_meta, ActiveAgentChat};
 use crate::agents_new_task::NewTaskDialog;
 use crate::agents_send_back::SendBackDialog;
-use crate::agents_task_controls::AutopilotSwitch;
+use crate::agents_task_controls::{delete_artifact, AutopilotSwitch, DeleteOutcome};
 use crate::agents_task_detail::TaskDetailDialog;
 use crate::frame::{Icon, Navigate, OpenAgentChat};
 use crate::move_from_herdr::MoveFromHerdrCard;
@@ -41,6 +42,8 @@ pub struct AgentLinkInfo {
     pub is_admin: bool,
     #[serde(default)]
     pub can_link: bool,
+    #[serde(default)]
+    pub level: String,
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -111,6 +114,8 @@ pub struct AgentArtifactInfo {
 pub struct AgentOverviewInfo {
     pub reachable: bool,
     #[serde(default)]
+    pub level: String,
+    #[serde(default)]
     pub machines: Vec<AgentMachineInfo>,
     #[serde(default)]
     pub spaces: Vec<AgentSpaceInfo>,
@@ -118,6 +123,10 @@ pub struct AgentOverviewInfo {
     pub tasks: Vec<AgentTaskInfo>,
     #[serde(default)]
     pub artifacts: Vec<AgentArtifactInfo>,
+}
+
+pub fn is_talk(level: &str) -> bool {
+    level == "talk"
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -145,6 +154,7 @@ pub struct AgentTaskDetailInfo {
 pub struct AgentWriteError {
     pub message: String,
     pub uncertain: bool,
+    pub approval_required: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,16 +371,20 @@ pub async fn create_space_task(
         .map_err(|e| AgentWriteError {
             message: crate::api::unreachable(e),
             uncertain: false,
+            approval_required: false,
         })?
         .send()
         .await
         .map_err(|_| AgentWriteError {
             message: "Could not reach Moss. Check the board before trying again.".to_string(),
             uncertain: true,
+            approval_required: false,
         })?;
     let status = response.status();
     let body = response.json::<Value>().await.unwrap_or(Value::Null);
     if !(200..=299).contains(&status) {
+        let approval_required =
+            status == 403 && body["code"].as_str() == Some("device_approval_required");
         let message = body["error"]
             .as_str()
             .map(str::to_string)
@@ -378,6 +392,7 @@ pub async fn create_space_task(
         return Err(AgentWriteError {
             message,
             uncertain: status == 504,
+            approval_required,
         });
     }
     let created_ref = body["ref"]
@@ -386,6 +401,7 @@ pub async fn create_space_task(
         .ok_or_else(|| AgentWriteError {
             message: "No reply from Herdr. Check before you try again.".to_string(),
             uncertain: true,
+            approval_required: false,
         })?;
     Ok(created_ref.to_owned())
 }
@@ -401,24 +417,28 @@ pub async fn send_back_task(task_ref: &str, comment: Option<&str>) -> Result<(),
         .map_err(|e| AgentWriteError {
             message: crate::api::unreachable(e),
             uncertain: false,
+            approval_required: false,
         })?
         .send()
         .await
         .map_err(|_| AgentWriteError {
             message: "Could not reach Moss. Check the board before trying again.".to_string(),
             uncertain: true,
+            approval_required: false,
         })?;
     let status = response.status();
     if !(200..=299).contains(&status) {
-        let message = response
-            .json::<Value>()
-            .await
-            .ok()
-            .and_then(|v| v["error"].as_str().map(str::to_string))
+        let body = response.json::<Value>().await.unwrap_or(Value::Null);
+        let approval_required =
+            status == 403 && body["code"].as_str() == Some("device_approval_required");
+        let message = body["error"]
+            .as_str()
+            .map(str::to_string)
             .unwrap_or_else(|| format!("Send back failed ({status})"));
         return Err(AgentWriteError {
             message,
             uncertain: status == 504,
+            approval_required,
         });
     }
     Ok(())
@@ -434,6 +454,7 @@ pub async fn send_coordinator_message(
         .map_err(|e| AgentWriteError {
             message: crate::api::unreachable(e),
             uncertain: false,
+            approval_required: false,
         })?
         .send()
         .await
@@ -441,18 +462,21 @@ pub async fn send_coordinator_message(
             message: "Could not reach Moss. Check coordinator chat before trying again."
                 .to_string(),
             uncertain: true,
+            approval_required: false,
         })?;
     let status = response.status();
     if !(200..=299).contains(&status) {
-        let message = response
-            .json::<Value>()
-            .await
-            .ok()
-            .and_then(|v| v["error"].as_str().map(str::to_string))
+        let body = response.json::<Value>().await.unwrap_or(Value::Null);
+        let approval_required =
+            status == 403 && body["code"].as_str() == Some("device_approval_required");
+        let message = body["error"]
+            .as_str()
+            .map(str::to_string)
             .unwrap_or_else(|| format!("Message failed ({status})"));
         return Err(AgentWriteError {
             message,
             uncertain: status == 504,
+            approval_required,
         });
     }
     Ok(())
@@ -745,6 +769,7 @@ fn SpacesListView(
                 }
 
                 let reachable = ov.reachable;
+                let can_write = is_talk(&ov.level);
                 let machines = ov.machines.clone();
                 let tasks = ov.tasks.clone();
 
@@ -752,6 +777,23 @@ fn SpacesListView(
                     <section class="jds-setting-section" data-spaces-list="true">
                         <div class="jds-setting-section__head">
                             <h2 class="jds-setting-section__title">"Spaces"</h2>
+                            {(!can_write).then(|| view! {
+                                <div class="agents-actions">
+                                    <span class="jds-badge jds-badge--neutral" data-agent-look-only="true">"Look only"</span>
+                                    <button
+                                        type="button"
+                                        class="jds-btn jds-btn--secondary jds-btn--sm"
+                                        data-action="ask-to-approve"
+                                        on:click=move |_| {
+                                            if let Some(n) = nav {
+                                                n.0.run("/settings/devices".to_string());
+                                            }
+                                        }
+                                    >
+                                        "Ask to approve"
+                                    </button>
+                                </div>
+                            })}
                         </div>
                         {(!reachable).then(|| view! {
                             <p class="jds-note jds-note--practical agents-note" role="status">
@@ -829,24 +871,26 @@ fn SpacesListView(
                                                 format!("{open_count} open tasks")
                                             }}
                                         </span>
-                                        <label class="jds-switch">
-                                            <span class="jds-switch__label">"Learn facts"</span>
-                                            <input
-                                                type="checkbox"
-                                                role="switch"
-                                                aria-label=switch_label
-                                                data-learn-facts=sid.clone()
-                                                prop:checked=learn
-                                                disabled=move || busy_toggle.with(|s| s.contains(&toggle_sid_busy))
-                                                on:change=move |ev: ev::Event| {
-                                                    let checked = event_target_checked(&ev);
-                                                    on_toggle_facts.run((toggle_sid.clone(), checked));
-                                                }
-                                            />
-                                            <span class="jds-switch__track">
-                                                <span class="jds-switch__thumb"></span>
-                                            </span>
-                                        </label>
+                                        {can_write.then(|| view! {
+                                            <label class="jds-switch">
+                                                <span class="jds-switch__label">"Learn facts"</span>
+                                                <input
+                                                    type="checkbox"
+                                                    role="switch"
+                                                    aria-label=switch_label
+                                                    data-learn-facts=sid.clone()
+                                                    prop:checked=learn
+                                                    disabled=move || busy_toggle.with(|s| s.contains(&toggle_sid_busy))
+                                                    on:change=move |ev: ev::Event| {
+                                                        let checked = event_target_checked(&ev);
+                                                        on_toggle_facts.run((toggle_sid.clone(), checked));
+                                                    }
+                                                />
+                                                <span class="jds-switch__track">
+                                                    <span class="jds-switch__thumb"></span>
+                                                </span>
+                                            </label>
+                                        })}
                                     </li>
                                 }
                             }).collect_view()}
@@ -888,6 +932,42 @@ fn SpaceDetailView(
     let new_task_modal = RwSignal::new(None::<OpenNewTaskState>);
     let detail_modal = RwSignal::new(None::<OpenTaskDetailState>);
     let send_back_target = RwSignal::new(None::<AgentTaskInfo>);
+    let delete_art_confirm = RwSignal::new(None::<AgentArtifactInfo>);
+    let delete_art_busy = RwSignal::new(false);
+    let delete_art_uncertain = RwSignal::new(HashSet::<String>::new());
+    let delete_art_error = RwSignal::new(None::<String>);
+
+    let run_delete_artifact = move |art: AgentArtifactInfo, confirmed: bool| {
+        if delete_art_busy.get_untracked()
+            || delete_art_uncertain.with_untracked(|s| s.contains(&art.id))
+        {
+            return;
+        }
+        delete_art_error.set(None);
+        delete_art_busy.set(true);
+        let id = art.id.clone();
+        spawn_local(async move {
+            match delete_artifact(&id, confirmed).await {
+                DeleteOutcome::Deleted => {
+                    let _ = delete_art_confirm.try_set(None);
+                    let _ = on_refresh.try_run(());
+                }
+                DeleteOutcome::ConfirmFirst => {
+                    let _ = delete_art_confirm.try_set(Some(art));
+                }
+                DeleteOutcome::Error(err) => {
+                    if err.uncertain {
+                        let _ = delete_art_uncertain.try_update(|s| {
+                            s.insert(id.clone());
+                        });
+                        let _ = on_refresh.try_run(());
+                    }
+                    let _ = delete_art_error.try_set(Some(err.message));
+                }
+            }
+            let _ = delete_art_busy.try_set(false);
+        });
+    };
     let autopilot_error = RwSignal::new(None::<String>);
     let autopilot_pending = RwSignal::new(None::<bool>);
     let can_view_dialogs =
@@ -959,6 +1039,8 @@ fn SpaceDetailView(
                 };
 
                 let is_linked_owner = link_view.is_linked_account;
+                let device_talk = is_talk(&ov.level);
+                let can_write = is_linked_owner && device_talk;
                 let space_tasks: Vec<AgentTaskInfo> = ov
                     .tasks
                     .iter()
@@ -1032,10 +1114,27 @@ fn SpaceDetailView(
                                         <span class="jds-indicator__dot" aria-hidden="true"></span>
                                         {coord_label}
                                     </span>
+                                    {(!device_talk).then(|| view! {
+                                        <span class="jds-badge jds-badge--neutral" data-agent-look-only="true">"Look only"</span>
+                                    })}
                                 </div>
                             </div>
                             <div class="agents-actions">
-                                {(is_linked_owner && reachable).then(|| view! {
+                                {(!device_talk).then(|| view! {
+                                    <button
+                                        type="button"
+                                        class="jds-btn jds-btn--secondary"
+                                        data-action="ask-to-approve"
+                                        on:click=move |_| {
+                                            if let Some(n) = nav {
+                                                n.0.run("/settings/devices".to_string());
+                                            }
+                                        }
+                                    >
+                                        "Ask to approve"
+                                    </button>
+                                })}
+                                {(can_write && reachable).then(|| view! {
                                     <AutopilotSwitch
                                         space_id=space.id.clone()
                                         checked=space.autopilot
@@ -1064,7 +1163,7 @@ fn SpaceDetailView(
                                         "Chat with coordinator"
                                     </button>
                                 })}
-                                {(is_linked_owner && reachable).then(|| {
+                                {(can_write && reachable).then(|| {
                                     let sid = space_id_for_new_task.clone();
                                     let sname = space_name_for_new_task.clone();
                                     let coord = space_coord_for_new_task.clone();
@@ -1181,6 +1280,7 @@ fn SpaceDetailView(
                                                                                 task=task
                                                                                 space_name=sname_col.clone()
                                                                                 is_linked_owner=is_linked_owner
+                                                                                can_write=can_write
                                                                                 busy_accept=busy_accept
                                                                                 on_accept=on_accept
                                                                                 on_open_detail=on_open_detail
@@ -1294,11 +1394,15 @@ fn SpaceDetailView(
                                     }
                                     view! {
                                         <div id="agents-panel-artifacts" role="tabpanel" aria-labelledby="agents-tab-artifacts" class="jds-tabs__panel">
+                                            {move || (delete_art_confirm.get().is_none()).then(|| delete_art_error.get().map(|msg| view! {
+                                                <p class="jds-hint jds-hint--error" role="alert">{msg}</p>
+                                            }))}
                                             <ul class="jds-rows jds-rows--inline" data-space-artifacts="true">
                                                 {space_artifacts.iter().map(|art| {
                                                     let when = format_timestamp(art.at);
                                                     let href = artifact_page_path(&art.space, &art.id, None);
                                                     let to = href.clone();
+                                                    let art_for_del = art.clone();
                                                     view! {
                                                         <li data-artifact-id=art.id.clone()>
                                                             <div class="jds-rows__main">
@@ -1326,6 +1430,26 @@ fn SpaceDetailView(
                                                                     }}
                                                                 </span>
                                                             </div>
+                                                            {can_write.then(|| {
+                                                                let id_for_dis = art.id.clone();
+                                                                view! {
+                                                                    <div class="jds-rows__actions">
+                                                                        <button
+                                                                            type="button"
+                                                                            class="jds-btn jds-btn--quiet jds-btn--sm"
+                                                                            data-action="delete-artifact"
+                                                                            disabled=move || {
+                                                                                delete_art_busy.get()
+                                                                                    || delete_art_uncertain
+                                                                                        .with(|s| s.contains(&id_for_dis))
+                                                                            }
+                                                                            on:click=move |_| run_delete_artifact(art_for_del.clone(), false)
+                                                                        >
+                                                                            "Delete"
+                                                                        </button>
+                                                                    </div>
+                                                                }
+                                                            })}
                                                         </li>
                                                     }
                                                 }).collect_view()}
@@ -1363,6 +1487,8 @@ fn SpaceDetailView(
                 if !is_owner {
                     return None;
                 }
+                let can_write = overview
+                    .with(|ov| ov.as_ref().is_some_and(|o| is_talk(&o.level)));
                 detail_modal.get().map(|st| {
                     let lookup_ref = st.task_ref.clone();
                     let live_task = Signal::derive(move || {
@@ -1375,7 +1501,7 @@ fn SpaceDetailView(
                             task_ref=st.task_ref
                             space_name=st.space_name
                             coordinator_key=st.coordinator_key
-                            is_linked_owner=is_owner
+                            can_write=can_write
                             overview_task=live_task
                             busy_accept=busy_accept
                             on_accept=on_accept
@@ -1400,6 +1526,33 @@ fn SpaceDetailView(
                         })
                         on_refresh=on_refresh
                     />
+                })
+            }}
+            {move || {
+                if !can_view_dialogs.get() {
+                    return None;
+                }
+                delete_art_confirm.get().map(|art| {
+                    let confirmed_art = art.clone();
+                    let unc_id = art.id.clone();
+                    let close_id = art.id.clone();
+                    view! {
+                        <DeleteArtifactDialog
+                            artifact=art
+                            busy=delete_art_busy
+                            uncertain=Signal::derive(move || {
+                                delete_art_uncertain.with(|s| s.contains(&unc_id))
+                            })
+                            error=delete_art_error
+                            on_confirm=Callback::new(move |_| run_delete_artifact(confirmed_art.clone(), true))
+                            on_close=Callback::new(move |_| {
+                                delete_art_confirm.set(None);
+                                if !delete_art_uncertain.with_untracked(|s| s.contains(&close_id)) {
+                                    delete_art_error.set(None);
+                                }
+                            })
+                        />
+                    }
                 })
             }}
         </div>
@@ -1480,6 +1633,7 @@ mod tests {
 
         let ov = AgentOverviewInfo {
             reachable: true,
+            level: "talk".into(),
             machines: vec![],
             spaces: vec![AgentSpaceInfo {
                 id: "alpha".into(),

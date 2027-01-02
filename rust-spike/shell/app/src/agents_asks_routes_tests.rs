@@ -195,15 +195,27 @@ async fn control_1_an_unoffered_choice_is_refused() {
         "Choice was not offered.",
     )
     .await;
-    for decision in ["always_allow", "choice_2"] {
-        refused(
-            "perm.1.1",
-            json!({ "decision": decision }),
-            StatusCode::BAD_REQUEST,
-            "Invalid request body",
-        )
-        .await;
-    }
+    refused(
+        "perm.1.1",
+        json!({ "decision": "choice_2" }),
+        StatusCode::BAD_REQUEST,
+        "Invalid request body",
+    )
+    .await;
+    // Always allow is refused with 403 drive_required (B2 spec §5.4).
+    let (env_aa, me_aa) = env();
+    let (got, reply) = answer(
+        &env_aa,
+        &me_aa,
+        "perm.1.1",
+        json!({ "decision": "always_allow" }),
+    )
+    .await;
+    assert_eq!(got, StatusCode::FORBIDDEN);
+    assert_eq!(reply["code"], "drive_required");
+    assert_eq!(reply["level"], "talk");
+    assert!(env_aa.fake.answered_asks().is_empty());
+    assert!(env_aa.logs.lock().unwrap().is_empty());
     refused(
         "perm.1.1",
         json!({ "decision": "allow", "always": true }),
