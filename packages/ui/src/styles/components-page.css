@@ -598,3 +598,29 @@ input[type="file"].jds-input::file-selector-button {
 .jds-more {
   margin-top: var(--space-4);
 }
+
+/* A short code the person compares between two screens. */
+.jds-keycode {
+  margin: var(--space-3) 0;
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+/* A command to copy and run. It wraps on narrow screens. */
+.jds-command {
+  display: block;
+  margin: var(--space-3) 0;
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.jds-setting-section__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}

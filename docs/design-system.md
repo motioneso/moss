@@ -221,6 +221,9 @@ Screens differ in content. They share one frame.
 | Section head      | `.jds-section-head`                                                              | Archivo 20 / 700, actions at the right end. No numbers outside Today                             |
 | Rows              | `.jds-rows`, `__main`, `__title`, `__actions`                                    | A list of records. `--inline` keeps the detail on the title's line                               |
 | Setting section   | `.jds-setting-section`, `__head`, `__title`                                      | A titled group of settings with an optional action in the head                                   |
+| Setting actions   | `.jds-setting-section__actions`                                                  | A row of buttons under a setting section's content                                               |
+| Key code          | `.jds-keycode`                                                                   | A short code one screen shows for a person to compare                                            |
+| Command           | `.jds-command`                                                                   | A terminal command to copy, wrapping on narrow screens                                           |
 | Setting row       | `.jds-setting`, `__label`, `__detail`, `__control`                               | Label left, control right. `--stack` puts a wide field below its label on a phone                |
 | Editable names    | One row per name with Save shown only after a change, as in Tasks lists and tags |
 | Form              | `.jds-form`, `.jds-field`                                                        | A grid of labelled fields                                                                        |

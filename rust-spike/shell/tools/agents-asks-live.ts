@@ -384,6 +384,17 @@ try {
       { email: adminEmail, password }
     );
     assert.equal(login, 200, "browser sign-in");
+    const devReq = await page.evaluate(async () => {
+      const r = await fetch("/api/me/devices/request", { method: "POST" });
+      return {
+        status: r.status,
+        body: (await r.json()) as { id?: string; code?: string; state?: string }
+      };
+    });
+    assert.equal(devReq.status, 200, "device approval request");
+    if (devReq.body.state === "pending") {
+      await post(admin, `/api/me/devices/${devReq.body.id}/approve`, { code: devReq.body.code });
+    }
     await page.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector("button.chat-unread-button", { timeout: 20_000 });
     const chatToggle = page.locator("button.chat-unread-button");

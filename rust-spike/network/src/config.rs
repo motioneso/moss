@@ -166,6 +166,14 @@ impl Config {
     }
 
     pub async fn platform(&self) -> Result<Arc<Platform>, String> {
+        self.platform_at(str::to_owned).await
+    }
+
+    /// The platform with each database address passed through `address` first.
+    pub async fn platform_at(
+        &self,
+        address: impl Fn(&str) -> String,
+    ) -> Result<Arc<Platform>, String> {
         let raw = private_read(&self.credentials)?;
         // A wrapped key bundle holds the same credentials with no plaintext. A locked
         // key store refuses to start with that reason.
@@ -216,10 +224,10 @@ impl Config {
         ));
         env.insert("JARVIS_AUTH_BASE_URL".into(), self.origins[0].clone());
         env.insert("JARVIS_AUTH_TRUSTED_ORIGINS".into(), self.origins.join(","));
-        let app = Database::connect(&c.app_url, 8, RuntimeRole::App)
+        let app = Database::connect(&address(&c.app_url), 8, RuntimeRole::App)
             .await
             .map_err(|_| "Cannot connect using the app runtime role")?;
-        let auth = Database::connect(&c.auth_url, 4, RuntimeRole::Auth)
+        let auth = Database::connect(&address(&c.auth_url), 4, RuntimeRole::Auth)
             .await
             .map_err(|_| "Cannot connect using the auth runtime role")?;
         Ok(Arc::new(Platform {

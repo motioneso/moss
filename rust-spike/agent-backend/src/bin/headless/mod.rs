@@ -48,6 +48,8 @@ pub const CASES: &[(&str, &str)] = &[
     ),
     ("autopilot", "set_autopilot"),
     ("close", "task_mutate(Close)"),
+    ("task-delete", "task_delete"),
+    ("artifact-delete", "artifact_delete"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +82,8 @@ pub trait Svc: Send + Sync {
     async fn health(&self) -> Result<Value, ()>;
     /// Whether the artifact was published by an agent of a task kept in `folder`.
     async fn kept_in(&self, artifact: &str, folder: &Path) -> Result<bool, ()>;
+    /// Publishes a scratch recipe artifact into `folder` for the delete probe case.
+    async fn publish_scratch_artifact(&self, folder: &Path, title: &str) -> Result<String, ()>;
     /// Keeps `key`'s chat watched for as long as the returned value lives.
     async fn watch(&self, key: &str) -> Result<Box<dyn Any + Send>, ()>;
     async fn window(&self) -> Window;

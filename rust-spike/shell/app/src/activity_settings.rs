@@ -6,6 +6,7 @@
 //! stored metadata never reaches the page as free text. What's new reads the release notes that
 //! ship inside the server binary.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -14,6 +15,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
+use moss_agent_backend::{Overview, OwnerId};
+use moss_chat_store::agents;
 use safety_core::access::AccessContext;
 use safety_core::db::{DataContext, Database};
 use safety_core::error::{json_reply, ApiError};
@@ -23,20 +26,28 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::agents_backend::AgentBackendHolder;
+
 const ACTIVITY_LIMIT: i64 = 50;
 const LOG_LIMIT: i64 = 100;
 const WHATS_NEW: &str = include_str!("../../../../docs/WHATS_NEW.md");
 const VERSION_FILE: &str = "last-version";
 
-pub fn routes(platform: Arc<Platform>) -> Router {
+#[derive(Clone)]
+struct ActivityState {
+    platform: Arc<Platform>,
+    agents: Option<AgentBackendHolder>,
+}
+
+pub fn routes(platform: Arc<Platform>, agents: Option<AgentBackendHolder>) -> Router {
     Router::new()
         .route("/api/me/activity", get(activity))
         .route("/api/admin/server-log", get(server_log_list))
         .route("/api/whats-new", get(whats_new))
-        .with_state(platform)
+        .with_state(ActivityState { platform, agents })
 }
 
-type Shared = State<Arc<Platform>>;
+type Shared = State<ActivityState>;
 
 fn answer(outcome: Result<Value, ApiError>) -> Response {
     match outcome {
@@ -69,18 +80,105 @@ pub fn activity_label(kind: &str, action: &str, code: Option<&str>) -> &'static 
     }
 }
 
+/// The plain name of an agent action, from its fixed code in `app.agent_action_log`.
+pub fn agent_action_label(action: &str) -> &'static str {
+    match action {
+        "send" => "Sent a message",
+        "stop" => "Stopped an agent",
+        "answer_ask" => "Answered a request",
+        "task_add" => "Added a task",
+        "task_accept" => "Accepted a task",
+        "task_send_back" => "Sent a task back",
+        "task_change" => "Changed a task",
+        "task_delete" => "Deleted a task",
+        "artifact_reply" => "Replied to an artifact",
+        "artifact_delete" => "Deleted an artifact",
+        "space_settings" => "Changed space settings",
+        "autopilot" => "Changed autopilot",
+        "link" => "Linked herdr",
+        "import_start" => "Started agent import",
+        "import_pause" => "Paused agent import",
+        "import_resume" => "Resumed agent import",
+        "device_approve" => "Approved a device",
+        "device_deny" => "Denied a device",
+        "device_remove" => "Removed a device",
+        "device_rename" => "Renamed a device",
+        _ => "Agent action",
+    }
+}
+
+fn resolve_target_name(
+    kind: Option<&str>,
+    target_ref: Option<&str>,
+    overview: Option<&Overview>,
+    devices: &HashMap<Uuid, String>,
+    stored_spaces: &HashMap<String, String>,
+    stored_threads: &HashMap<String, String>,
+) -> Option<String> {
+    let (kind, target_ref) = (kind?, target_ref?);
+    let resolved = match kind {
+        "device" => Uuid::parse_str(target_ref)
+            .ok()
+            .and_then(|id| devices.get(&id).cloned()),
+        "space" => overview
+            .and_then(|ov| ov.spaces.iter().find(|s| s.id.0 == target_ref))
+            .map(|s| s.name.clone())
+            .or_else(|| stored_spaces.get(target_ref).cloned()),
+        "task" => overview
+            .and_then(|ov| ov.tasks.iter().find(|t| t.reference == target_ref))
+            .map(|t| format!("{} {}", t.reference, t.title)),
+        "artifact" => overview
+            .and_then(|ov| ov.artifacts.iter().find(|a| a.id == target_ref))
+            .map(|a| a.title.clone()),
+        "chat" => overview
+            .and_then(|ov| {
+                ov.spaces
+                    .iter()
+                    .find(|s| s.coordinator.as_ref().is_some_and(|c| c.0 == target_ref))
+                    .map(|s| format!("Coordinator, {}", s.name))
+                    .or_else(|| {
+                        ov.tasks
+                            .iter()
+                            .find(|t| t.chat.as_ref().is_some_and(|c| c.0 == target_ref))
+                            .map(|t| format!("{} {}", t.reference, t.title))
+                    })
+            })
+            .or_else(|| stored_threads.get(target_ref).cloned()),
+        _ => None,
+    };
+    Some(resolved.unwrap_or_else(|| target_ref.to_owned()))
+}
+
 async fn activity(
-    State(p): Shared,
+    State(s): Shared,
     Extension(access): Extension<AccessContext>,
     Query(show): Query<Show>,
 ) -> Response {
-    answer(read_activity(&p.app, &access, show.show.as_deref()).await)
+    answer(
+        read_activity_with(
+            &s.platform.app,
+            &access,
+            show.show.as_deref(),
+            s.agents.as_ref(),
+        )
+        .await,
+    )
 }
 
+#[cfg(test)]
 pub async fn read_activity(
     app: &Database,
     access: &AccessContext,
     show: Option<&str>,
+) -> Result<Value, ApiError> {
+    read_activity_with(app, access, show, None).await
+}
+
+pub async fn read_activity_with(
+    app: &Database,
+    access: &AccessContext,
+    show: Option<&str>,
+    agents_backend: Option<&AgentBackendHolder>,
 ) -> Result<Value, ApiError> {
     let show = match show.unwrap_or("all") {
         filter @ ("all" | "chat" | "jobs") => filter,
@@ -100,7 +198,51 @@ pub async fn read_activity(
             &[&show, &ACTIVITY_LIMIT],
         )
         .await?;
+    let action_rows = agents::list_actions(cx.db(), ACTIVITY_LIMIT).await?;
+    let device_rows = cx
+        .db()
+        .query(
+            "SELECT id, label FROM app.approved_devices \
+             WHERE owner_user_id = app.current_actor_user_id()",
+            &[],
+        )
+        .await?;
+    let devices: HashMap<Uuid, String> = device_rows
+        .iter()
+        .map(|r| (r.get::<_, Uuid>(0), r.get::<_, String>(1)))
+        .collect();
+    let stored_spaces: HashMap<String, String> = agents::spaces(cx.db())
+        .await?
+        .into_iter()
+        .map(|s| (s.space_id, s.name))
+        .collect();
+    let stored_threads: HashMap<String, String> = agents::thread_titles_by_key(cx.db())
+        .await?
+        .into_iter()
+        .collect();
     cx.commit().await?;
+
+    let needs_overview = action_rows.iter().any(|row| {
+        matches!(
+            row.target_kind.as_deref(),
+            Some("chat" | "task" | "space" | "artifact")
+        )
+    });
+    let live_overview = if needs_overview {
+        match agents_backend {
+            Some(holder) => match holder.get().await {
+                Some(backend) => backend
+                    .overview(&OwnerId(access.actor_user_id()))
+                    .await
+                    .ok(),
+                None => None,
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+
     let items: Vec<Value> = rows
         .iter()
         .map(|row| {
@@ -118,16 +260,47 @@ pub async fn read_activity(
             })
         })
         .collect();
-    Ok(json!({ "items": items }))
+
+    let agent_actions: Vec<Value> = action_rows
+        .iter()
+        .map(|entry| {
+            let target = resolve_target_name(
+                entry.target_kind.as_deref(),
+                entry.target_ref.as_deref(),
+                live_overview.as_ref(),
+                &devices,
+                &stored_spaces,
+                &stored_threads,
+            );
+            let device = match entry.device_id {
+                None => "Server command".to_owned(),
+                Some(id) => devices
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| "Removed device".to_owned()),
+            };
+            json!({
+                "id": entry.id,
+                "at": stamp(entry.at),
+                "action": entry.action,
+                "label": agent_action_label(&entry.action),
+                "target": target,
+                "device": device,
+                "outcome": entry.outcome,
+            })
+        })
+        .collect();
+
+    Ok(json!({ "items": items, "agentActions": agent_actions }))
 }
 
 // ----- Server log -----
 
 async fn server_log_list(
-    State(p): Shared,
+    State(s): Shared,
     Extension(access): Extension<AccessContext>,
 ) -> Response {
-    answer(read_server_log(&p.app, &access).await)
+    answer(read_server_log(&s.platform.app, &access).await)
 }
 
 pub async fn read_server_log(app: &Database, access: &AccessContext) -> Result<Value, ApiError> {

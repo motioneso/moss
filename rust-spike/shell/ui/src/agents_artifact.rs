@@ -12,13 +12,15 @@ use serde_json::{json, Value};
 
 use crate::agents_drawer::{task_status_meta, ActiveAgentChat};
 use crate::agents_pages::{
-    can_accept_task, can_send_back_task, decode_segment, format_timestamp, AgentLinkInfo,
-    AgentOverviewInfo, AgentTaskInfo, AgentWriteError,
+    can_accept_task, can_send_back_task, decode_segment, format_timestamp, is_talk,
+    AgentArtifactInfo, AgentLinkInfo, AgentOverviewInfo, AgentTaskInfo, AgentWriteError,
 };
 use crate::agents_send_back::SendBackDialog;
+use crate::agents_task_controls::{delete_artifact, DeleteOutcome};
 use crate::chat_md::Markdown;
 use crate::frame::{Icon, Navigate, OpenAgentChat};
 use crate::{api, icons};
+use moss_module_ui::{Dialog, IconButton};
 
 const NO_RECIPE: &str = "Open this one in the Herdr window.";
 const UNKNOWN_BLOCK: &str = "Can't show this part";
@@ -215,6 +217,82 @@ pub struct Evidence {
     pub proof: Option<ProofRef>,
 }
 
+pub fn artifact_delete_prompt(title: &str, version: u32) -> String {
+    let versions = version.max(1);
+    if versions == 1 {
+        format!("Delete \"{title}\" (1 version)? This removes it from Herdr and cannot be undone.")
+    } else {
+        format!(
+            "Delete \"{title}\" ({versions} versions)? This removes all {versions} versions from Herdr and cannot be undone."
+        )
+    }
+}
+
+#[component]
+pub fn DeleteArtifactDialog(
+    artifact: AgentArtifactInfo,
+    busy: RwSignal<bool>,
+    uncertain: Signal<bool>,
+    error: RwSignal<Option<String>>,
+    on_confirm: Callback<()>,
+    on_close: Callback<()>,
+) -> impl IntoView {
+    let locked = move || busy.get() || uncertain.get();
+    let prompt = artifact_delete_prompt(&artifact.title, artifact.version);
+    view! {
+        <Dialog
+            title="Delete artifact"
+            on_close=Callback::new(move |_| {
+                if !busy.get_untracked() {
+                    on_close.run(());
+                }
+            })
+        >
+            <div class="jds-dialog__head" data-artifact-delete-confirm=artifact.id.clone()>
+                <div class="jds-dialog__heading">
+                    <h2 class="jds-dialog__title">"Delete artifact"</h2>
+                    <IconButton
+                        aria_label="Close delete confirmation"
+                        on_click=Callback::new(move |_| {
+                            if !busy.get_untracked() {
+                                on_close.run(());
+                            }
+                        })
+                    >
+                        <Icon svg=icons::X name="x" size=18 />
+                    </IconButton>
+                </div>
+            </div>
+            <div class="jds-dialog__body">
+                <p>{prompt}</p>
+                {move || error.get().map(|msg| view! {
+                    <p class="jds-hint jds-hint--error" role="alert">{msg}</p>
+                })}
+            </div>
+            <div class="jds-dialog__foot">
+                <button
+                    type="button"
+                    class="jds-btn jds-btn--quiet"
+                    data-action="cancel-delete-artifact"
+                    disabled=move || busy.get()
+                    on:click=move |_| on_close.run(())
+                >
+                    "Cancel"
+                </button>
+                <button
+                    type="button"
+                    class="jds-btn jds-btn--danger"
+                    data-action="confirm-delete-artifact"
+                    disabled=locked
+                    on:click=move |_| on_confirm.run(())
+                >
+                    "Delete artifact"
+                </button>
+            </div>
+        </Dialog>
+    }
+}
+
 /// Where the board's Proof button goes, or what it says when it can't go there.
 ///
 /// A proof with no version is named by its task but not yet in the artifact list.
@@ -301,24 +379,28 @@ async fn send_artifact_reply(
         .map_err(|e| AgentWriteError {
             message: api::unreachable(e),
             uncertain: false,
+            approval_required: false,
         })?
         .send()
         .await
         .map_err(|_| AgentWriteError {
             message: "Could not reach Moss. Check before you try again.".to_string(),
             uncertain: true,
+            approval_required: false,
         })?;
     let status = response.status();
     if !(200..=299).contains(&status) {
-        let message = response
-            .json::<Value>()
-            .await
-            .ok()
-            .and_then(|v| v["error"].as_str().map(str::to_string))
+        let body = response.json::<Value>().await.unwrap_or(Value::Null);
+        let approval_required =
+            status == 403 && body["code"].as_str() == Some("device_approval_required");
+        let message = body["error"]
+            .as_str()
+            .map(str::to_string)
             .unwrap_or_else(|| format!("Reply failed ({status})"));
         return Err(AgentWriteError {
             message,
             uncertain: status == 504,
+            approval_required,
         });
     }
     Ok(())
@@ -355,6 +437,7 @@ pub fn form_reply(
 pub struct RecipeCtx {
     pub id: String,
     pub version: u32,
+    pub can_write: bool,
     pub on_refresh: Callback<()>,
 }
 
@@ -513,6 +596,14 @@ fn render_block(block: Block, ctx: &RecipeCtx) -> AnyView {
             submit,
         } => render_form(id, title, fields, submit, ctx.clone()),
         Block::Button { id, label, reply } => {
+            if !ctx.can_write {
+                return view! {
+                    <div class="agents-art__reply">
+                        <p class="jds-hint">"Approve this device to reply."</p>
+                    </div>
+                }
+                .into_any();
+            }
             let state = RwSignal::new(ReplyState::Idle);
             let ctx = ctx.clone();
             view! {
@@ -786,6 +877,15 @@ fn render_choice(
     options: Vec<ChoiceOption>,
     ctx: RecipeCtx,
 ) -> AnyView {
+    if !ctx.can_write {
+        return view! {
+            <div class="agents-art__reply" data-recipe-choice="true">
+                <p class="agents-art__question">{question}</p>
+                <p class="jds-hint">"Approve this device to reply."</p>
+            </div>
+        }
+        .into_any();
+    }
     let state = RwSignal::new(ReplyState::Idle);
     let heading = question.clone();
     view! {
@@ -827,6 +927,15 @@ fn render_form(
     submit: Option<String>,
     ctx: RecipeCtx,
 ) -> AnyView {
+    if !ctx.can_write {
+        return view! {
+            <div class="agents-art__reply" data-recipe-form="true">
+                {title.map(|t| view! { <p class="agents-art__question">{t}</p> })}
+                <p class="jds-hint">"Approve this device to reply."</p>
+            </div>
+        }
+        .into_any();
+    }
     let state = RwSignal::new(ReplyState::Idle);
     let values: Vec<RwSignal<String>> = fields
         .iter()
@@ -966,6 +1075,9 @@ pub fn ArtifactViewer(
     let artifact_id = StoredValue::new(artifact_id);
     let task_query = StoredValue::new(current_task_query());
     let is_owner = Memo::new(move |_| link.get().is_some_and(|l| l.linked && l.is_linked_account));
+    let can_write = Memo::new(move |_| {
+        is_owner.get() && overview.with(|ov| ov.as_ref().is_some_and(|o| is_talk(&o.level)))
+    });
     // The live overview's entry for this artifact in this space, and nothing else.
     let listed = Memo::new(move |_| {
         if !is_owner.get() {
@@ -1037,6 +1149,42 @@ pub fn ArtifactViewer(
         })
     });
     let send_back_target = RwSignal::new(None::<AgentTaskInfo>);
+    let delete_confirm = RwSignal::new(None::<AgentArtifactInfo>);
+    let delete_busy = RwSignal::new(false);
+    let delete_uncertain = RwSignal::new(false);
+    let delete_error = RwSignal::new(None::<String>);
+
+    let run_delete = move |art: AgentArtifactInfo, confirmed: bool| {
+        if delete_busy.get_untracked() || delete_uncertain.get_untracked() {
+            return;
+        }
+        delete_error.set(None);
+        delete_busy.set(true);
+        let id = art.id.clone();
+        let back_space = space_id.get_value();
+        spawn_local(async move {
+            match delete_artifact(&id, confirmed).await {
+                DeleteOutcome::Deleted => {
+                    let _ = delete_confirm.try_set(None);
+                    let _ = on_refresh.try_run(());
+                    if let Some(n) = nav {
+                        n.0.run(format!("/agents/space/{}", encode_component(&back_space)));
+                    }
+                }
+                DeleteOutcome::ConfirmFirst => {
+                    let _ = delete_confirm.try_set(Some(art));
+                }
+                DeleteOutcome::Error(err) => {
+                    if err.uncertain {
+                        let _ = delete_uncertain.try_set(true);
+                        let _ = on_refresh.try_run(());
+                    }
+                    let _ = delete_error.try_set(Some(err.message));
+                }
+            }
+            let _ = delete_busy.try_set(false);
+        });
+    };
 
     let go_space = move |ev: ev::MouseEvent| {
         if ev.ctrl_key() || ev.meta_key() || ev.shift_key() {
@@ -1088,19 +1236,51 @@ pub fn ArtifactViewer(
                 if let Some(art) = listed.get() {
                     let when = format_timestamp(art.at);
                     let href = new_window.clone();
+                    let look_only = !can_write.get();
                     return view! {
                         <header class="agents-page__head">
                             <div>
-                                <h1 class="agents-page__title">{art.title}</h1>
+                                <h1 class="agents-page__title">{art.title.clone()}</h1>
                                 <div class="agents-page__meta">
                                     {(!art.by.is_empty()).then(|| view! { <span>{art.by.clone()}</span> })}
                                     {when.map(|w| view! { <span>{w}</span> })}
+                                    {look_only.then(|| view! {
+                                        <span class="jds-badge jds-badge--neutral" data-agent-look-only="true">"Look only"</span>
+                                    })}
                                 </div>
                             </div>
                             <div class="agents-actions">
+                                {look_only.then(|| view! {
+                                    <button
+                                        type="button"
+                                        class="jds-btn jds-btn--secondary"
+                                        data-action="ask-to-approve"
+                                        on:click=move |_| {
+                                            if let Some(n) = nav {
+                                                n.0.run("/settings/devices".to_string());
+                                            }
+                                        }
+                                    >
+                                        "Ask to approve"
+                                    </button>
+                                })}
                                 <a class="jds-btn jds-btn--quiet" href=href target="_blank" rel="noopener">
                                     "Open in new window"
                                 </a>
+                                {(!look_only).then(|| {
+                                    let art_for_del = art.clone();
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class="jds-btn jds-btn--quiet"
+                                            data-action="delete-artifact"
+                                            disabled=move || delete_busy.get() || delete_uncertain.get()
+                                            on:click=move |_| run_delete(art_for_del.clone(), false)
+                                        >
+                                            "Delete"
+                                        </button>
+                                    }
+                                })}
                             </div>
                         </header>
                     }.into_any();
@@ -1115,6 +1295,10 @@ pub fn ArtifactViewer(
                 }
                 ().into_any()
             }}
+
+            {move || (delete_confirm.get().is_none()).then(|| delete_error.get().map(|msg| view! {
+                <p class="jds-note jds-note--practical" role="alert">{msg}</p>
+            }))}
 
             <div class="agents-art" class:agents-art--aside=move || task.with(Option::is_some)>
                 <div class="agents-art__stack">
@@ -1132,6 +1316,7 @@ pub fn ArtifactViewer(
                             let ctx = RecipeCtx {
                                 id: artifact_id.get_value(),
                                 version: v,
+                                can_write: can_write.get(),
                                 on_refresh,
                             };
                             render_blocks(blocks, &ctx)
@@ -1140,8 +1325,9 @@ pub fn ArtifactViewer(
                 </div>
                 {move || task.get().map(|t| {
                     let (dot_cls, status_label) = task_status_meta(&t.status);
-                    let show_accept = can_accept_task(&t.status, true);
-                    let show_send_back = can_send_back_task(&t.status, true);
+                    let writable = can_write.get();
+                    let show_accept = can_accept_task(&t.status, writable);
+                    let show_send_back = can_send_back_task(&t.status, writable);
                     let accept_ref = t.reference.clone();
                     let busy_ref = t.reference.clone();
                     let sb_task = t.clone();
@@ -1224,6 +1410,25 @@ pub fn ArtifactViewer(
                     on_refresh=on_refresh
                 />
             })}
+
+            {move || delete_confirm.get().map(|art| {
+                let confirmed_art = art.clone();
+                view! {
+                    <DeleteArtifactDialog
+                        artifact=art
+                        busy=delete_busy
+                        uncertain=Signal::derive(move || delete_uncertain.get())
+                        error=delete_error
+                        on_confirm=Callback::new(move |_| run_delete(confirmed_art.clone(), true))
+                        on_close=Callback::new(move |_| {
+                            delete_confirm.set(None);
+                            if !delete_uncertain.get_untracked() {
+                                delete_error.set(None);
+                            }
+                        })
+                    />
+                }
+            })}
         </div>
     }
 }
@@ -1242,6 +1447,7 @@ mod tests {
             let ctx = RecipeCtx {
                 id: "proof".into(),
                 version: 2,
+                can_write: true,
                 on_refresh: Callback::new(|()| {}),
             };
             render_blocks(blocks, &ctx).to_html()

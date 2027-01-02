@@ -112,6 +112,36 @@ impl Svc for Live {
         Ok(published_by(&shown, &tasks))
     }
 
+    async fn publish_scratch_artifact(&self, folder: &Path, title: &str) -> Result<String, ()> {
+        let folder_str = folder.to_str().ok_or(())?;
+        let dir = std::env::temp_dir().join(format!("moss-probe-art-{}", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&dir).await.map_err(drop)?;
+        let recipe = serde_json::json!({
+            "recipe": 1,
+            "blocks": [{ "type": "text", "md": "Scratch probe artifact." }]
+        });
+        let write_res = tokio::fs::write(dir.join("recipe.json"), recipe.to_string()).await;
+        let dir_str = dir.to_str().ok_or(()).map(str::to_owned);
+        let res = match (write_res, dir_str) {
+            (Ok(()), Ok(path)) => {
+                tool(
+                    "herdr-artifact",
+                    &[
+                        "publish", &path, "--title", title, "--folder", folder_str, "--json",
+                    ],
+                )
+                .await
+            }
+            _ => Err(()),
+        };
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        res?["id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .ok_or(())
+    }
+
     async fn watch(&self, key: &str) -> Result<Box<dyn Any + Send>, ()> {
         let (svc, _) = watching(&ChatKey(key.to_string())).await.map_err(drop)?;
         Ok(Box::new(svc))

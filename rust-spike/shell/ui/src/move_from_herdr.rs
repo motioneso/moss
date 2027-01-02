@@ -12,8 +12,9 @@ use leptos::task::spawn_local;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::agents_pages::{AgentLinkInfo, AgentOverviewInfo};
+use crate::agents_pages::{is_talk, AgentLinkInfo, AgentOverviewInfo};
 use crate::api;
+use crate::frame::Navigate;
 
 const IMPORT_POLL_MS: Duration = Duration::from_secs(2);
 
@@ -175,6 +176,7 @@ pub fn MoveFromHerdrCard(
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let poll_gen = StoredValue::new(0u64);
+    let nav = use_context::<Navigate>();
 
     on_cleanup(move || {
         let _ = poll_gen.try_update_value(|g| *g = g.wrapping_add(1));
@@ -325,6 +327,7 @@ pub fn MoveFromHerdrCard(
                 let Some(link_view) = link.get() else {
                     return ().into_any();
                 };
+                let can_write = is_talk(&link_view.level);
                 if !link_view.linked {
                     return view! {
                         <div class="jds-empty jds-empty--page">
@@ -333,15 +336,37 @@ pub fn MoveFromHerdrCard(
                                 "Link herdr to see its spaces, tasks and chats here."
                             </div>
                             <div class="jds-empty__actions">
-                                <button
-                                    type="button"
-                                    class="jds-btn jds-btn--primary"
-                                    data-action="start-link"
-                                    disabled=move || busy.get()
-                                    on:click=on_start_link
-                                >
-                                    {move || if busy.get() { "Linking" } else { "Link herdr" }}
-                                </button>
+                                {if can_write {
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class="jds-btn jds-btn--primary"
+                                            data-action="start-link"
+                                            disabled=move || busy.get()
+                                            on:click=on_start_link
+                                        >
+                                            {move || if busy.get() { "Linking" } else { "Link herdr" }}
+                                        </button>
+                                    }.into_any()
+                                } else {
+                                    view! {
+                                        <div class="agents-actions">
+                                            <span class="jds-badge jds-badge--neutral" data-agent-look-only="true">"Look only"</span>
+                                            <button
+                                                type="button"
+                                                class="jds-btn jds-btn--secondary"
+                                                data-action="ask-to-approve"
+                                                on:click=move |_| {
+                                                    if let Some(n) = nav {
+                                                        n.0.run("/settings/devices".to_string());
+                                                    }
+                                                }
+                                            >
+                                                "Ask to approve"
+                                            </button>
+                                        </div>
+                                    }.into_any()
+                                }}
                             </div>
                         </div>
                     }.into_any();
@@ -401,58 +426,60 @@ pub fn MoveFromHerdrCard(
                             </ul>
                         })}
 
-                        <div class="agents-move-controls">
-                            <label class="agents-move-check">
-                                <input
-                                    type="checkbox"
-                                    data-input="import-notes"
-                                    prop:checked=move || import_notes.get()
-                                    disabled=move || busy.get() || is_running
-                                    on:change=move |ev: ev::Event| {
-                                        import_notes.set(event_target_checked(&ev));
-                                    }
-                                />
-                                <span>"Also import notes"</span>
-                            </label>
+                        {can_write.then(|| view! {
+                            <div class="agents-move-controls">
+                                <label class="agents-move-check">
+                                    <input
+                                        type="checkbox"
+                                        data-input="import-notes"
+                                        prop:checked=move || import_notes.get()
+                                        disabled=move || busy.get() || is_running
+                                        on:change=move |ev: ev::Event| {
+                                            import_notes.set(event_target_checked(&ev));
+                                        }
+                                    />
+                                    <span>"Also import notes"</span>
+                                </label>
 
-                            <div class="agents-actions">
-                                {match run_state.as_str() {
-                                    "running" => view! {
-                                        <button
-                                            type="button"
-                                            class="jds-btn jds-btn--secondary"
-                                            data-action="pause-import"
-                                            disabled=move || busy.get()
-                                            on:click=on_pause
-                                        >
-                                            "Pause"
-                                        </button>
-                                    }.into_any(),
-                                    "paused" => view! {
-                                        <button
-                                            type="button"
-                                            class="jds-btn jds-btn--primary"
-                                            data-action="resume-import"
-                                            disabled=move || busy.get()
-                                            on:click=on_resume
-                                        >
-                                            "Resume"
-                                        </button>
-                                    }.into_any(),
-                                    _ => view! {
-                                        <button
-                                            type="button"
-                                            class="jds-btn jds-btn--primary"
-                                            data-action="start-import"
-                                            disabled=move || busy.get()
-                                            on:click=on_start_import
-                                        >
-                                            {move || if busy.get() { "Starting" } else { "Start import" }}
-                                        </button>
-                                    }.into_any(),
-                                }}
+                                <div class="agents-actions">
+                                    {match run_state.as_str() {
+                                        "running" => view! {
+                                            <button
+                                                type="button"
+                                                class="jds-btn jds-btn--secondary"
+                                                data-action="pause-import"
+                                                disabled=move || busy.get()
+                                                on:click=on_pause
+                                            >
+                                                "Pause"
+                                            </button>
+                                        }.into_any(),
+                                        "paused" => view! {
+                                            <button
+                                                type="button"
+                                                class="jds-btn jds-btn--primary"
+                                                data-action="resume-import"
+                                                disabled=move || busy.get()
+                                                on:click=on_resume
+                                            >
+                                                "Resume"
+                                            </button>
+                                        }.into_any(),
+                                        _ => view! {
+                                            <button
+                                                type="button"
+                                                class="jds-btn jds-btn--primary"
+                                                data-action="start-import"
+                                                disabled=move || busy.get()
+                                                on:click=on_start_import
+                                            >
+                                                {move || if busy.get() { "Starting" } else { "Start import" }}
+                                            </button>
+                                        }.into_any(),
+                                    }}
+                                </div>
                             </div>
-                        </div>
+                        })}
 
                         {run.map(|r| {
                             let c = r.counts;

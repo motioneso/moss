@@ -92,6 +92,10 @@ fn run() -> Result<()> {
         .connect(SUPERUSER, &password, APP_DATABASE)
         .map_err(anyhow::Error::msg)?;
     match args[0].as_str() {
+        "worker-connections" => {
+            let count: i64 = db.query_one("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = 'jarvis_worker_runtime'", &[])?.get(0);
+            println!("{count}");
+        }
         "schema" => {
             let version: i64 = db.query_one("SELECT COALESCE(MAX(substring(version from '^[0-9]+')::bigint),0) FROM app.schema_migrations", &[])?.get(0);
             println!("{version}");

@@ -36,7 +36,11 @@ struct State {
     recipes: HashMap<(String, u32), Recipe>,
     artifact_files: HashMap<(String, u32, String), Vec<u8>>,
     artifact_replies: Vec<(String, u32, String, Option<String>)>,
+    deleted_tasks: Vec<String>,
+    deleted_artifacts: Vec<String>,
     next_task_seq: u32,
+    applies_routing: bool,
+    added_plans: Vec<Option<SpawnRoutingPlan>>,
     next_error: Option<BackendError>,
 }
 
@@ -83,7 +87,11 @@ impl FakeBackend {
                 recipes: HashMap::new(),
                 artifact_files: HashMap::new(),
                 artifact_replies: vec![],
+                deleted_tasks: vec![],
+                deleted_artifacts: vec![],
                 next_task_seq: 1,
+                applies_routing: false,
+                added_plans: vec![],
                 next_error: None,
             }),
             tx,
@@ -176,6 +184,15 @@ impl FakeBackend {
         self.state.lock().unwrap().next_error = Some(err);
     }
 
+    pub fn set_applies_routing_plan(&self, on: bool) {
+        self.state.lock().unwrap().applies_routing = on;
+    }
+
+    /// The plan of every task added, in order.
+    pub fn added_plans(&self) -> Vec<Option<SpawnRoutingPlan>> {
+        self.state.lock().unwrap().added_plans.clone()
+    }
+
     pub fn sent(&self) -> Vec<(ChatKey, String)> {
         self.state.lock().unwrap().sent.clone()
     }
@@ -206,6 +223,24 @@ impl FakeBackend {
 
     pub fn artifact_replies(&self) -> Vec<(String, u32, String, Option<String>)> {
         self.state.lock().unwrap().artifact_replies.clone()
+    }
+
+    pub fn deleted_tasks(&self) -> Vec<String> {
+        self.state.lock().unwrap().deleted_tasks.clone()
+    }
+
+    pub fn deleted_artifacts(&self) -> Vec<String> {
+        self.state.lock().unwrap().deleted_artifacts.clone()
+    }
+
+    pub fn add_artifact(&self, artifact: Artifact, recipe: Option<Recipe>) {
+        let mut st = self.state.lock().unwrap();
+        if let Some(r) = recipe {
+            st.recipes
+                .insert((artifact.id.clone(), artifact.version), r);
+        }
+        st.overview.artifacts.push(artifact);
+        let _ = self.tx.send(Change::Overview);
     }
 
     fn check(&self, owner: &OwnerId) -> Result<(), BackendError> {
@@ -312,6 +347,10 @@ impl AgentBackend for FakeBackend {
         })
     }
 
+    async fn applies_routing_plan(&self) -> bool {
+        self.state.lock().unwrap().applies_routing
+    }
+
     async fn task_add(
         &self,
         owner: &OwnerId,
@@ -337,6 +376,7 @@ impl AgentBackend for FakeBackend {
         if !st.overview.spaces.iter().any(|s| s.id == *space) {
             return Err(BackendError::NotFound);
         }
+        st.added_plans.push(new.routing.clone());
         let seq = st.next_task_seq;
         st.next_task_seq += 1;
         let reference = format!("T-new-{seq}");
@@ -752,6 +792,41 @@ impl AgentBackend for FakeBackend {
             text.to_string(),
             block.map(String::from),
         ));
+        Ok(())
+    }
+
+    async fn task_delete(&self, owner: &OwnerId, task: &str) -> Result<(), BackendError> {
+        self.check(owner)?;
+        let mut st = self.state.lock().unwrap();
+        Self::take_injected_error(&mut st)?;
+        let pos = st
+            .overview
+            .tasks
+            .iter()
+            .position(|t| t.reference == task)
+            .ok_or(BackendError::NotFound)?;
+        st.overview.tasks.remove(pos);
+        st.task_details.remove(task);
+        st.task_evidence.remove(task);
+        st.deleted_tasks.push(task.to_string());
+        let _ = self.tx.send(Change::Overview);
+        Ok(())
+    }
+
+    async fn artifact_delete(&self, owner: &OwnerId, id: &str) -> Result<(), BackendError> {
+        self.check(owner)?;
+        validate_artifact_id(id)?;
+        let mut st = self.state.lock().unwrap();
+        Self::take_injected_error(&mut st)?;
+        let before = st.overview.artifacts.len();
+        st.overview.artifacts.retain(|a| a.id != id);
+        if st.overview.artifacts.len() == before {
+            return Err(BackendError::NotFound);
+        }
+        st.recipes.retain(|(aid, _), _| aid != id);
+        st.artifact_files.retain(|(aid, _, _), _| aid != id);
+        st.deleted_artifacts.push(id.to_string());
+        let _ = self.tx.send(Change::Overview);
         Ok(())
     }
 }

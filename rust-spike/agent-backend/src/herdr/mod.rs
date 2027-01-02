@@ -538,6 +538,13 @@ impl AgentBackend for HerdrService {
         self.actions.action(body).await.map(|_| ())
     }
 
+    async fn applies_routing_plan(&self) -> bool {
+        self.actions
+            .health()
+            .await
+            .is_ok_and(|h| h.get("taskRouting").and_then(Value::as_bool) == Some(true))
+    }
+
     async fn task_show(&self, owner: &OwnerId, task: &str) -> Result<TaskDetail, BackendError> {
         self.check(owner)?;
         let (ov, _) = self.snapshot_overview()?;
@@ -612,15 +619,27 @@ impl AgentBackend for HerdrService {
         if !ov.spaces.iter().any(|s| s.id == *space) {
             return Err(BackendError::NotFound);
         }
-        let v = self
-            .actions
-            .action(json!({
-                "type": "task-add",
-                "place": space.0,
-                "title": new.title,
-                "prompt": new.brief,
-            }))
-            .await?;
+        let mut body = json!({
+            "type": "task-add",
+            "place": space.0,
+            "title": new.title,
+            "prompt": new.brief,
+        });
+        if let Some(plan) = &new.routing {
+            body["agent"] = plan.agent_kind.clone().into();
+            body["model"] = plan.provider_model_id.clone().into();
+            if let Some(effort) = &plan.effort {
+                body["effort"] = effort.clone().into();
+            }
+            if let Some(reviewer) = &plan.reviewer {
+                body["reviewer"] = reviewer.agent_kind.clone().into();
+                body["reviewerModel"] = reviewer.provider_model_id.clone().into();
+                if let Some(effort) = &reviewer.effort {
+                    body["reviewerEffort"] = effort.clone().into();
+                }
+            }
+        }
+        let v = self.actions.action(body).await?;
         let raw_ref = v
             .get("ref")
             .and_then(Value::as_str)
@@ -850,6 +869,11 @@ impl AgentBackend for HerdrService {
             AskAnswer::Allow => {
                 json!({ "type": "answer", "question": ask, "choice": offered("Allow")? })
             }
+            AskAnswer::AlwaysAllow => {
+                return Err(BackendError::Refused(
+                    "always allow needs Drive access".into(),
+                ));
+            }
             AskAnswer::ApprovePlan => {
                 json!({ "type": "answer", "question": ask, "choice": offered("Approve")? })
             }
@@ -1006,6 +1030,79 @@ impl AgentBackend for HerdrService {
         }
         self.actions.action(body).await.map(|_| ())
     }
+
+    async fn task_delete(&self, owner: &OwnerId, task: &str) -> Result<(), BackendError> {
+        self.check(owner)?;
+        let (ov, _) = self.snapshot_overview()?;
+        if !ov.tasks.iter().any(|t| t.reference == task) {
+            return Err(BackendError::NotFound);
+        }
+        self.actions
+            .action(json!({ "type": "delete", "chat": format!("{task}/worker") }))
+            .await?;
+        // Check after: read the task again; if it is still there, the delete failed.
+        match self
+            .actions
+            .action(json!({ "type": "task-show", "task": task }))
+            .await
+        {
+            Ok(_) => Err(BackendError::Refused("task was not deleted".into())),
+            Err(BackendError::NotFound) => Ok(()),
+            Err(BackendError::Refused(why)) => {
+                let low = why.to_ascii_lowercase();
+                if low.contains("isn't here")
+                    || low.contains("no task")
+                    || low.contains("not found")
+                {
+                    Ok(())
+                } else {
+                    Err(BackendError::Uncertain)
+                }
+            }
+            Err(_) => Err(BackendError::Uncertain),
+        }
+    }
+
+    async fn artifact_delete(&self, owner: &OwnerId, id: &str) -> Result<(), BackendError> {
+        self.check(owner)?;
+        validate_artifact_id(id)?;
+        let (ov, local) = self.snapshot_overview()?;
+        let mut listed = ov.artifacts.iter().filter(|a| a.id == id);
+        let art = match (listed.next(), listed.next()) {
+            (Some(a), None) => a,
+            _ => return Err(BackendError::NotFound),
+        };
+        if let Some(m) = art.machine.as_deref().filter(|m| !m.is_empty()) {
+            if local.as_deref() != Some(m) {
+                return Err(BackendError::Refused(
+                    "artifact can only be deleted on its own machine".into(),
+                ));
+            }
+        }
+        let query = self.artifact_query(id, art.version)?;
+        let path = format!("/api/artifacts/{id}/recipe?{query}");
+        self.actions
+            .action(json!({ "type": "artifact-delete", "artifact": id }))
+            .await?;
+        // Check after: read the artifact again; if it is still there, the delete failed.
+        match self.actions.get_json(&path).await {
+            Ok(_) => return Err(BackendError::Refused("artifact was not deleted".into())),
+            Err(BackendError::NotFound) => {}
+            Err(_) => return Err(BackendError::Uncertain),
+        }
+        if self.live {
+            let gone = |sh: &Shared| {
+                sh.snapshot
+                    .as_ref()
+                    .and_then(|snap| snapshot::parse_snapshot(snap, &sh.home).ok())
+                    .is_some_and(|ov| ov.artifacts.iter().all(|a| a.id != id))
+            };
+            self.wait_for(gone, AUTOPILOT_READ_BACK)
+                .await
+                .map_err(|_| BackendError::Refused("artifact was not deleted".into()))?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -1065,5 +1162,174 @@ mod tests {
         // Calling push_want again with the exact same keys must not mark want_rx changed.
         svc.push_want(&mut w);
         assert!(!want_rx.has_changed().unwrap());
+    }
+
+    fn delete_test_frames() -> Vec<String> {
+        vec![
+            r#"{"type":"hello","version":"3.1.2"}"#.to_string(),
+            json!({
+                "type": "snapshot",
+                "snapshot": {
+                    "machines": [{"id": "local", "label": "Local", "online": true}],
+                    "localMachine": "local",
+                    "places": [{"id": "alpha", "name": "Alpha", "machine": "local", "chat": "p:alpha"}],
+                    "tasks": [{
+                        "id": "AL-1",
+                        "name": "Scratch task",
+                        "place": "alpha",
+                        "status": "todo",
+                        "agent": {"chat": "AL-1/worker", "live": false}
+                    }],
+                    "artifacts": [{
+                        "id": "art-1",
+                        "title": "Scratch artifact",
+                        "place": "alpha",
+                        "at": 1700000000000u64,
+                        "by": "agent",
+                        "v": 2
+                    }]
+                }
+            })
+            .to_string(),
+        ]
+    }
+
+    /// Spec §9.2 Test 19: the service drops the connection after receiving a delete.
+    /// It receives exactly one delete request and the adapter returns `Uncertain` (504).
+    #[tokio::test]
+    async fn test_19_dropped_connection_on_delete_sends_once_and_returns_uncertain() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::AsyncReadExt;
+        use tokio::net::TcpListener;
+
+        for is_task in [true, false] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let hits_srv = hits.clone();
+            let srv = tokio::spawn(async move {
+                while let Ok((mut sock, _)) = listener.accept().await {
+                    let mut buf = [0u8; 4096];
+                    let _ = sock.read(&mut buf).await;
+                    hits_srv.fetch_add(1, Ordering::SeqCst);
+                    // Drop the socket immediately without sending a reply.
+                    drop(sock);
+                }
+            });
+
+            let owner = OwnerId(uuid::Uuid::from_u128(1));
+            let http = Arc::new(actions::HttpActions::with_timeouts(
+                port,
+                Token::new("tok"),
+                Duration::from_secs(2),
+                Duration::from_secs(2),
+            ));
+            let svc = HerdrService::from_frames(
+                owner,
+                PathBuf::from("/tmp"),
+                &delete_test_frames(),
+                http,
+            );
+            let res = if is_task {
+                svc.task_delete(&owner, "AL-1").await
+            } else {
+                svc.artifact_delete(&owner, "art-1").await
+            };
+            srv.abort();
+            assert_eq!(res, Err(BackendError::Uncertain));
+            assert_eq!(hits.load(Ordering::SeqCst), 1, "delete must never retry");
+        }
+    }
+
+    /// Spec §9.2 Test 20: a fake service that says ok but keeps the item is reported as failed.
+    #[tokio::test]
+    async fn test_20_fake_service_that_says_ok_but_keeps_item_fails_read_after_delete() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        struct StubbornService {
+            keep_item: bool,
+            deleted: AtomicBool,
+            task_show_transient_err: bool,
+        }
+        #[async_trait::async_trait]
+        impl Actions for StubbornService {
+            async fn action(&self, body: Value) -> Result<Value, BackendError> {
+                match body.get("type").and_then(Value::as_str) {
+                    Some("delete") | Some("artifact-delete") => {
+                        self.deleted.store(true, Ordering::SeqCst);
+                        Ok(json!({ "ok": true }))
+                    }
+                    Some("task-show") => {
+                        if self.task_show_transient_err {
+                            Err(BackendError::Refused("internal server error".into()))
+                        } else if self.keep_item || !self.deleted.load(Ordering::SeqCst) {
+                            Ok(json!({ "title": "Still here", "prompt": "", "state": "todo" }))
+                        } else {
+                            Err(BackendError::Refused("No task AL-1".into()))
+                        }
+                    }
+                    _ => Err(BackendError::NotFound),
+                }
+            }
+            async fn health(&self) -> Result<Value, BackendError> {
+                Ok(json!({ "ok": true }))
+            }
+            async fn get_json(&self, _path: &str) -> Result<Value, BackendError> {
+                if self.keep_item || !self.deleted.load(Ordering::SeqCst) {
+                    Ok(json!({ "recipe": 1, "blocks": [] }))
+                } else {
+                    Err(BackendError::NotFound)
+                }
+            }
+        }
+
+        let owner = OwnerId(uuid::Uuid::from_u128(1));
+        let stubborn = HerdrService::from_frames(
+            owner,
+            PathBuf::from("/tmp"),
+            &delete_test_frames(),
+            Arc::new(StubbornService {
+                keep_item: true,
+                deleted: AtomicBool::new(false),
+                task_show_transient_err: false,
+            }),
+        );
+        assert!(matches!(
+            stubborn.task_delete(&owner, "AL-1").await,
+            Err(BackendError::Refused(_))
+        ));
+        assert!(matches!(
+            stubborn.artifact_delete(&owner, "art-1").await,
+            Err(BackendError::Refused(_))
+        ));
+
+        // Transient error during read-after-delete must return Uncertain, not Ok.
+        let transient = HerdrService::from_frames(
+            owner,
+            PathBuf::from("/tmp"),
+            &delete_test_frames(),
+            Arc::new(StubbornService {
+                keep_item: false,
+                deleted: AtomicBool::new(false),
+                task_show_transient_err: true,
+            }),
+        );
+        assert_eq!(
+            transient.task_delete(&owner, "AL-1").await,
+            Err(BackendError::Uncertain)
+        );
+
+        let honest = HerdrService::from_frames(
+            owner,
+            PathBuf::from("/tmp"),
+            &delete_test_frames(),
+            Arc::new(StubbornService {
+                keep_item: false,
+                deleted: AtomicBool::new(false),
+                task_show_transient_err: false,
+            }),
+        );
+        honest.task_delete(&owner, "AL-1").await.unwrap();
+        honest.artifact_delete(&owner, "art-1").await.unwrap();
     }
 }

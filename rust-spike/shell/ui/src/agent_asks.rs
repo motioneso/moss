@@ -297,6 +297,9 @@ pub fn AskList(
     /// True while a list lies over the chat.
     #[prop(into)]
     covered: Signal<bool>,
+    /// True when this browser is approved (Talk) and can answer requests.
+    #[prop(into)]
+    can_answer: Signal<bool>,
 ) -> impl IntoView {
     let feed = AsksFeed::watch();
     let gone = RwSignal::new(None::<String>);
@@ -336,7 +339,7 @@ pub fn AskList(
     view! {
         {move || gone.get().map(|text| view! { <p class="jds-hint" role="status">{text}</p> })}
         <For each=mine key=|ask| ask.id.clone() let:ask>
-            <AskCard ask=ask feed=feed gone=gone resized=resized settled=settled scrolled=scrolled covered=covered />
+            <AskCard ask=ask feed=feed gone=gone resized=resized settled=settled scrolled=scrolled covered=covered can_answer=can_answer />
         </For>
         <Show when=in_terminal>
             <p class="chatd-agent-notice" role="status">
@@ -355,6 +358,7 @@ fn AskCard(
     settled: ReadSignal<bool>,
     scrolled: Signal<()>,
     covered: Signal<bool>,
+    can_answer: Signal<bool>,
 ) -> impl IntoView {
     // Approving or answering waits until the request has been readable from its start.
     let seen = RwSignal::new(false);
@@ -433,62 +437,72 @@ fn AskCard(
             .map(|e| view! { <p class="jds-hint jds-hint--error" role="alert">{e}</p> })
     };
 
-    let controls = match ask.kind.as_str() {
-        _ if !ask.answerable => view! { <p class="jds-hint">{WINDOW_ONLY}</p> }.into_any(),
-        "permission" => view! {
-            {error_line}
-            {(!ask.cut).then_some(read_first)}
-            <div class="action-request-actions">
-                {(!ask.cut).then(|| approve_button("Approve", "allow"))}
-                <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-action="reject-ask"
-                    disabled=move || busy.get() || !settled.get()
-                    on:click=move |_| send(json!({ "decision": "deny" }))>"Reject"</button>
-            </div>
+    let ask_kind = ask.kind.clone();
+    let ask_answerable = ask.answerable;
+    let ask_cut = ask.cut;
+    let ask_id_for_controls = ask.id.clone();
+    let ask_questions = ask.questions.clone();
+    let render_controls = move || {
+        if !can_answer.get() {
+            return view! { <p class="jds-hint" data-ask-look-only="true">"Answer from an approved device."</p> }.into_any();
         }
-        .into_any(),
-        "plan" => {
-            let note_id = format!("ask-note-{}", ask.id);
-            view! {
-                <Field>
-                    <FormLabel control_id=note_id.clone()>"What should change"</FormLabel>
-                    <textarea class="jds-textarea" id=note_id.clone() rows="3"
-                        prop:value=move || note.get()
-                        on:input=move |e| note.set(event_target_value(&e))></textarea>
-                </Field>
+        match ask_kind.as_str() {
+            _ if !ask_answerable => view! { <p class="jds-hint">{WINDOW_ONLY}</p> }.into_any(),
+            "permission" => view! {
                 {error_line}
-                {(!ask.cut).then_some(read_first)}
+                {(!ask_cut).then_some(read_first)}
                 <div class="action-request-actions">
-                    {(!ask.cut).then(|| approve_button("Approve", "approve_plan"))}
-                    <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-action="keep-planning"
-                        disabled=move || busy.get() || !settled.get() || note.with(|n| n.trim().is_empty())
-                        on:click=move |_| send(json!({ "decision": "keep_planning", "note": note.get_untracked() }))>
-                        "Keep planning"
-                    </button>
+                    {(!ask_cut).then(|| approve_button("Approve", "allow"))}
+                    <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-action="reject-ask"
+                        disabled=move || busy.get() || !settled.get()
+                        on:click=move |_| send(json!({ "decision": "deny" }))>"Reject"</button>
                 </div>
             }
-            .into_any()
-        }
-        _ => {
-            let several = ask.questions.len() > 1;
-            let asked = ask.id.clone();
-            view! {
-                {ask.questions.clone().into_iter().enumerate()
-                    .map(|(at, question)| question_fields(&asked, at, question, several, drafts))
-                    .collect_view()}
-                {error_line}
-                {read_first}
-                <div class="action-request-actions">
-                    <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-action="send-answer"
-                        disabled=move || busy.get() || !settled.get() || !seen.get() || drafts.with(|d| d.iter().any(Draft::is_empty))
-                        on:click=move |_| {
-                            let answers: Vec<Value> = drafts.with_untracked(|d| d.iter().map(Draft::body).collect());
-                            send(json!({ "decision": "answers", "answers": answers }));
-                        }>
-                        "Send answer"
-                    </button>
-                </div>
+            .into_any(),
+            "plan" => {
+                let note_id = format!("ask-note-{ask_id_for_controls}");
+                view! {
+                    <Field>
+                        <FormLabel control_id=note_id.clone()>"What should change"</FormLabel>
+                        <textarea class="jds-textarea" id=note_id.clone() rows="3"
+                            prop:value=move || note.get()
+                            on:input=move |e| note.set(event_target_value(&e))></textarea>
+                    </Field>
+                    {error_line}
+                    {(!ask_cut).then_some(read_first)}
+                    <div class="action-request-actions">
+                        {(!ask_cut).then(|| approve_button("Approve", "approve_plan"))}
+                        <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-action="keep-planning"
+                            disabled=move || busy.get() || !settled.get() || note.with(|n| n.trim().is_empty())
+                            on:click=move |_| send(json!({ "decision": "keep_planning", "note": note.get_untracked() }))>
+                            "Keep planning"
+                        </button>
+                    </div>
+                }
+                .into_any()
             }
-            .into_any()
+            _ => {
+                let several = ask_questions.len() > 1;
+                let asked = ask_id_for_controls.clone();
+                view! {
+                    {ask_questions.clone().into_iter().enumerate()
+                        .map(|(at, question)| question_fields(&asked, at, question, several, drafts))
+                        .collect_view()}
+                    {error_line}
+                    {read_first}
+                    <div class="action-request-actions">
+                        <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-action="send-answer"
+                            disabled=move || busy.get() || !settled.get() || !seen.get() || drafts.with(|d| d.iter().any(Draft::is_empty))
+                            on:click=move |_| {
+                                let answers: Vec<Value> = drafts.with_untracked(|d| d.iter().map(Draft::body).collect());
+                                send(json!({ "decision": "answers", "answers": answers }));
+                            }>
+                            "Send answer"
+                        </button>
+                    </div>
+                }
+                .into_any()
+            }
         }
     };
 
@@ -504,7 +518,7 @@ fn AskCard(
                     {(ask.cut && ask.answerable).then(|| view! {
                         <p class="jds-hint">"This is cut short here. To approve it, use the Herdr window."</p>
                     })}
-                    {controls}
+                    {render_controls}
                 </div>
             </div>
         </div>

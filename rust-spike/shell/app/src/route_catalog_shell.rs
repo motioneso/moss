@@ -215,11 +215,19 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/me/sessions/{id}",
             "Sign out one other session",
         ),
+        // You / Devices (device_routes.rs). Approval is the person's own authority.
+        read("GET", "/api/me/devices", "List your approved devices"),
+        blocked("POST", "/api/me/devices/request", SelfAuthority),
+        blocked("DELETE", "/api/me/devices/request", SelfAuthority),
+        blocked("POST", "/api/me/devices/{id}/approve", SelfAuthority),
+        blocked("POST", "/api/me/devices/{id}/deny", SelfAuthority),
+        blocked("PATCH", "/api/me/devices/{id}", SelfAuthority),
+        blocked("DELETE", "/api/me/devices/{id}", SelfAuthority),
         // You / Activity, What's new and This server / Server log (activity_settings.rs)
         read(
             "GET",
             "/api/me/activity",
-            "List your recent model calls (all, chat or jobs)",
+            "List your recent agent actions and model calls (all, chat or jobs)",
         ),
         read(
             "GET",
@@ -702,6 +710,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/agents/tasks/{task_ref}",
             "Read an agent task's brief, hold state and notes",
         ),
+        blocked("DELETE", "/api/agents/tasks/{task_ref}", SelfAuthority),
         blocked("POST", "/api/agents/tasks/{task_ref}/accept", SelfAuthority),
         blocked(
             "POST",
@@ -713,6 +722,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/agents/tasks/{task_ref}/evidence",
             "Read an agent task's result summary and which artifact is its proof",
         ),
+        blocked("DELETE", "/api/agents/artifacts/{id}", SelfAuthority),
         read_outside(
             "GET",
             "/api/agents/artifacts/{id}/versions/{v}",
@@ -952,6 +962,11 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "DELETE",
             "/api/admin/devices/{id}",
             "Remove any linked device",
+        ),
+        admin_read(
+            "GET",
+            "/api/admin/approved-devices",
+            "List everyone's approved devices",
         ),
         // Authentication & /api/me (safety-core/src/auth.rs & views.rs)
         blocked("POST", "/api/auth/sign-up/email", AuthSession),

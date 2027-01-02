@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::time::SystemTime;
 
-pub const SEAM_VERSION: u32 = 2;
+pub const SEAM_VERSION: u32 = 3;
 
 /// Maximum length (in Unicode scalar values) accepted for notes, answers, briefs, and replies.
 pub const MAX_NOTE_CHARS: usize = 1_000;
@@ -169,6 +169,22 @@ pub struct OwnerId(pub uuid::Uuid);
 pub struct NewTask {
     pub title: String,
     pub brief: String,
+    /// The model the task's agent should run on. Send it only to a backend that
+    /// answers `applies_routing_plan` with true.
+    pub routing: Option<SpawnRoutingPlan>,
+}
+
+/// The router's pick for a new task's agent. Ids and labels only, never a credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpawnRoutingPlan {
+    pub agent_kind: String,
+    pub route_id: uuid::Uuid,
+    pub provider_model_id: String,
+    pub effort: Option<String>,
+    pub privacy_class: String,
+    pub receipt_id: uuid::Uuid,
+    /// The pick for the task's reviewer, preferably from another model family.
+    pub reviewer: Option<Box<SpawnRoutingPlan>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,6 +293,7 @@ pub enum QuestionAnswer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AskAnswer {
     Allow,
+    AlwaysAllow,
     Deny,
     ApprovePlan,
     KeepPlanning(String),
@@ -538,14 +555,17 @@ pub fn validate_ask_answer(ask: &Ask, answer: &AskAnswer) -> Result<(), BackendE
         _ if ask.window_only => Err(BackendError::Refused(
             "this request can only be answered in its terminal".into(),
         )),
-        (AskKind::Permission, AskAnswer::Allow) | (AskKind::Plan, AskAnswer::ApprovePlan)
+        (AskKind::Permission, AskAnswer::Allow | AskAnswer::AlwaysAllow)
+        | (AskKind::Plan, AskAnswer::ApprovePlan)
             if ask.cut =>
         {
             Err(BackendError::Refused(
                 "the request is cut short and cannot be approved here".into(),
             ))
         }
-        (AskKind::Permission, AskAnswer::Allow | AskAnswer::Deny) => Ok(()),
+        (AskKind::Permission, AskAnswer::Allow | AskAnswer::AlwaysAllow | AskAnswer::Deny) => {
+            Ok(())
+        }
         (AskKind::Permission, _) => Err(BackendError::Refused(
             "answer does not match permission request".into(),
         )),
@@ -698,6 +718,11 @@ pub trait AgentBackend: Send + Sync {
         comment: Option<&str>,
     ) -> Result<(), BackendError>;
 
+    /// True when the service starts a task's agent on the plan it is given.
+    async fn applies_routing_plan(&self) -> bool {
+        false
+    }
+
     // Version 2 methods.
     async fn task_show(&self, owner: &OwnerId, task: &str) -> Result<TaskDetail, BackendError>;
     async fn task_add(
@@ -759,4 +784,8 @@ pub trait AgentBackend: Send + Sync {
         text: &str,
         block: Option<&str>,
     ) -> Result<(), BackendError>;
+
+    // Version 3 methods.
+    async fn task_delete(&self, owner: &OwnerId, task: &str) -> Result<(), BackendError>;
+    async fn artifact_delete(&self, owner: &OwnerId, id: &str) -> Result<(), BackendError>;
 }
